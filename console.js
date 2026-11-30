@@ -707,6 +707,8 @@ async function viewObject(objectId) {
   // 只有「一列就是一個人」的名單才給勾選複製聯絡方式（設定庫在那個欄位標 contact）。
   // 像請款品項那種一列是一個花費的，就算有 Email 也不該出現複製名單的工具。
   const contactFields = obj.fields.filter((f) => (f.type === 'email' || f.type === 'phone') && f.options && f.options.contact);
+  // 哪幾頁要出現勾選框：有聯絡方式的名單（複製 Email）、訂單（出貨）、會費繳納（一次確認收款）
+  const canPick = contactFields.length > 0 || obj.id === 'order' || obj.id === 'dues';
   let lastShown = [];
   const pickBar = el('div');
   pickBar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px';
@@ -719,7 +721,7 @@ async function viewObject(objectId) {
   }
 
   function paintPickBar() {
-    if (!contactFields.length && obj.id !== 'order') return;
+    if (!canPick) return;
     const picked = Object.keys(chosen);
     pickBar.replaceChildren();
     pickBar.hidden = false;
@@ -737,7 +739,8 @@ async function viewObject(objectId) {
 
     const unit = obj.id === 'order' ? ' 筆' : ' 位';
     const count = el('span', '', picked.length ? '已勾選 ' + picked.length + unit
-      : (obj.id === 'order' ? (activeStatus === '已備貨' ? '勾選後可以一次出貨（寄通知、銷庫存）' : '勾選後可以產生信封、交貨便匯入表、填收據編號') : '勾選後可以複製聯絡方式'));
+      : (obj.id === 'order' ? (activeStatus === '已備貨' ? '勾選後可以一次出貨（寄通知、銷庫存）' : '勾選後可以產生信封、交貨便匯入表、填收據編號')
+        : obj.id === 'dues' ? '勾選後可以一次確認收款' : '勾選後可以複製聯絡方式'));
     count.style.cssText = 'font-size:12.5px;color:var(--muted)';
     pickBar.append(count);
 
@@ -749,6 +752,32 @@ async function viewObject(objectId) {
       b.addEventListener('click', () => copyContacts(obj, Object.keys(chosen).map((id) => chosen[id]), f));
       pickBar.append(b);
     });
+
+    if (obj.id === 'dues') {
+      const payBtn = el('button', 'btn' + (picked.length ? ' pri' : ''));
+      payBtn.type = 'button';
+      payBtn.disabled = !picked.length;
+      payBtn.append(icon('coin'), el('span', '', '確認收款'));
+      payBtn.addEventListener('click', async () => {
+        const rows = Object.keys(chosen).map((id) => chosen[id]);
+        const waiting = rows.filter((r) => String((r.data && r.data.status) || '').trim() !== '已入帳');
+        if (!waiting.length) return alert('勾選的都已經入帳了。');
+        const sum = waiting.reduce((t, r) => t + (Number((r.data && r.data.amount) || 0)), 0);
+        if (!window.confirm('確定這 ' + waiting.length + ' 筆（合計 ' + nt(sum) + ' 元）都已經對過帳、確實入帳了嗎？\n按下去會延長會籍、一筆寫一列日記帳、並寄確認信給會員。')) return;
+        payBtn.disabled = true;
+        payBtn.replaceChildren(el('span', '', '處理中…'));
+        const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'dues_settle_rows', ids: waiting.map((x) => x.id) });
+        payBtn.disabled = false;
+        payBtn.replaceChildren(icon('coin'), el('span', '', '確認收款'));
+        if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+        const bad = (r.skipped || []).map((x) => '・' + x.name + '：' + x.why).join('\n');
+        alert(r.text + (bad ? '\n\n這幾筆沒有入帳：\n' + bad : ''));
+        Object.keys(chosen).forEach((k) => delete chosen[k]);
+        dropRowsCache();
+        viewObject(obj.id);
+      });
+      pickBar.append(payBtn);
+    }
 
     if (obj.id === 'order') {
       const rowsOf = () => Object.keys(chosen).map((id) => chosen[id]);
@@ -867,7 +896,7 @@ async function viewObject(objectId) {
     shown = sortRows(shown); // 設定庫指定的排序（例如訂單：最新的在第一列）
     shown.forEach((r) => {
       const tr = el('tr');
-      if (contactFields.length) {
+      if (canPick) {
         const pick = el('td');
         pick.style.width = '34px';
         const box = el('input');
@@ -892,7 +921,7 @@ async function viewObject(objectId) {
     if (!shown.length) {
       const tr = el('tr');
       const td = el('td', 'empty', '沒有符合的資料');
-      td.colSpan = cols.length + (contactFields.length ? 1 : 0);
+      td.colSpan = cols.length + (canPick ? 1 : 0);
       tr.append(td);
       body.append(tr);
     }
@@ -939,7 +968,7 @@ async function viewObject(objectId) {
   const colHeader = () => {
     const thead = el('thead');
     const tr = el('tr');
-    if (contactFields.length || obj.id === 'order') tr.append(el('th'));
+    if (canPick) tr.append(el('th'));
     cols.forEach((f) => {
       const th = el('th', /money|number/.test(f.type) ? 'num' : '', f.label);
       th.style.position = 'relative';
