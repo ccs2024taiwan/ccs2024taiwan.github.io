@@ -30,6 +30,7 @@
  *   POST /api/bulk             一次匯入很多筆，重複的自動併（要金鑰）
  *   POST /api/rows             讀某一種資料的全部內容（要金鑰；給 Apps Script 取代讀工作表）
  *   POST /api/field-clean      把某個欄位裡的某一項拿掉（要金鑰；例如來源裡的「總表」）
+ *   POST /api/field-drop       把某個欄位整個從資料裡刪掉（要金鑰；不再蒐集的個資下架用）
  *   POST /api/unsubscribe      取消訂閱（公開，給信件裡的退訂連結用）
  *   POST /api/permit-set       給某人某一種資料的權限（只有秘書長）
  *   POST /api/permit-remove    收回一筆授權（只有秘書長）
@@ -892,6 +893,38 @@ async function api(request, env, url) {
 
   // ── 刪除一筆 ────────────────────────────────────────
   // 標記刪除，資料還在，留痕也還在，救得回來
+  // 把某個欄位整個從每一筆資料裡刪掉（例如身分證字號不再蒐集）。
+  // 跟設定庫還有沒有這個欄位無關，所以欄位定義拿掉之後，殘留的舊值也清得乾淨。
+  // dry: true 只回報有幾筆有值，不會動到資料。
+  if (path === 'field-drop' && request.method === 'POST') {
+    if (!(await keyOk(request, env))) return fail('unauthorized', 401);
+    const b4 = await request.json().catch(() => ({}));
+    const objectId = String(b4.object || '').trim();
+    const field = String(b4.field || '').trim();
+    if (!objectId || !field) return fail('missing_fields');
+    if (!/^[A-Za-z0-9_]+$/.test(field)) return fail('bad_field');
+    const found = await env.DB.prepare('SELECT id, data FROM record WHERE object_id = ? AND deleted_at IS NULL').bind(objectId).all();
+    const hits = [];
+    (found.results || []).forEach((r) => {
+      const d = parse(r.data) || {};
+      if (Object.prototype.hasOwnProperty.call(d, field) && d[field] !== null && String(d[field]) !== '') hits.push({ id: r.id, data: d });
+    });
+    if (b4.dry) return ok({ count: hits.length, field: field });
+    const now4 = new Date().toISOString();
+    const who4 = String(b4.who || '欄位下架').slice(0, 40);
+    for (const h of hits) {
+      delete h.data[field];
+      await env.DB.prepare('UPDATE record SET data = ?, updated_at = ?, updated_by = ? WHERE object_id = ? AND id = ?')
+        .bind(JSON.stringify(h.data), now4, who4, objectId, h.id).run();
+    }
+    if (hits.length) {
+      const auditId4 = (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)).toUpperCase();
+      await env.DB.prepare('INSERT INTO audit (id, at, who, role, scope, target, action, before_json, after_json) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(auditId4, now4, who4, 'staff', objectId, field, 'field-drop', JSON.stringify({ count: hits.length }), null).run();
+    }
+    return ok({ count: hits.length, field: field });
+  }
+
   if (path === 'remove' && request.method === 'POST') {
     const meta = await loadMeta(env);
     const body3 = await request.json().catch(() => ({}));

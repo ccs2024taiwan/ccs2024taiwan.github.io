@@ -47,7 +47,6 @@ export const objects = [
       F('tel', '聯絡室內電話', 'phone', { ...sec, from: 'tel' }),
       F('birthday', '出生年月日', 'date', { ...sec, from: 'birthday', options: { roc: true } }),
       F('gender', '性別', 'text', { ...sec, from: 'gender' }),
-      F('idno', '身分證字號', 'text', { ...sec, from: 'idno', help: '官網從不蒐集也不顯示，只有舊入會表上填過的才有' }),
       F('job', '現職服務單位與職稱', 'text', { ...sec, from: 'job' }),
       F('experience', '社區管理委員擔任經歷', 'textarea', { ...stf, from: 'experience' }),
       F('signature', '申請人簽名圖檔', 'text', { ...sec, from: 'signature' }),

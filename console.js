@@ -4378,6 +4378,45 @@ async function viewTools() {
   });
   lockBar.append(who, lockBtn);
 
+  // 身分證字號：不再蒐集，把舊資料清掉
+  const idnoBar = card('清掉會員的身分證字號',
+    '本會不再蒐集身分證字號（入會表單早就沒有這一欄）。這一支會把舊資料裡還留著的值全部刪掉，刪完請按「同步 → 更新設定庫」，欄位就會從系統裡消失。順序不能反：欄位定義移除後就改不到那一欄了。');
+  const idnoCheck = el('button', 'btn');
+  idnoCheck.type = 'button';
+  idnoCheck.append(icon('find'), el('span', '', '先看看幾位有填'));
+  const idnoApply = el('button', 'btn pri');
+  idnoApply.type = 'button';
+  idnoApply.disabled = true;
+  idnoApply.append(icon('out'), el('span', '', '清掉（不可復原）'));
+  const idnoOut = el('div');
+  idnoOut.style.cssText = 'width:100%';
+  const showIdno = (r) => {
+    idnoOut.replaceChildren();
+    idnoOut.append(el('p', r.missing ? 'err' : 'hint', r.text));
+    if ((r.rows || []).length) {
+      idnoOut.append(finTable([
+        { label: '會員編號', get: (x) => x.memberId },
+        { label: '目前存的', get: (x) => x.masked },
+      ], r.rows, 'member.idno'));
+    }
+  };
+  idnoCheck.addEventListener('click', async () => {
+    const r = await run({ tool: 'member_idno_clear', apply: false }, idnoCheck);
+    if (!r) return;
+    showIdno(r);
+    idnoApply.disabled = !r.count;
+    say(true, r.text);
+  });
+  idnoApply.addEventListener('click', async () => {
+    if (!window.confirm('確定要刪掉所有會員的身分證字號嗎？這個動作不可復原。')) return;
+    const r = await run({ tool: 'member_idno_clear', apply: true }, idnoApply);
+    if (!r) return;
+    showIdno(r);
+    idnoApply.disabled = true;
+    say(true, r.text);
+  });
+  idnoBar.append(idnoCheck, idnoApply, idnoOut);
+
   // 照舊的組織圖補登志工組別
   const teamBar = card('補登志工組別（照官網舊的組織圖）',
     '官網「關於我們」的組織圖現在是從志工資料即時帶出的（只顯示綽號）。這一支會照舊版組織圖的名單，把現有志工的組別與職務填回去；之後新進志工請在「志工」頁點開那個人按「分配組別」。');
