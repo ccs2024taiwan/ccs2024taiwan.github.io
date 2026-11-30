@@ -114,9 +114,11 @@ h1.page{font-family:"Noto Serif TC",serif;font-weight:600;font-size:22px;margin:
 .chip.pub{background:var(--ok-soft);color:var(--ok)}
 .chip.mem{background:var(--accent-soft);color:var(--accent)}
 
-.tw{overflow-x:auto;margin:0 -4px}
+/* 捲動時固定表頭：表格自己是捲動區（高度上限＝視窗高度減掉上面的標題與篩選），表頭黏在最上面 */
+.tw{overflow:auto;margin:0 -4px;max-height:calc(100dvh - 230px)}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
-th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:0 12px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+thead th{position:sticky;top:0;z-index:2;background:var(--panel)}
 /* 表格的字一律不換行：塞不下就用「…」收起來（滑過去看得到全文，點進去是完整的） */
 td{padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}
 td.wrap-ok{min-width:160px}
@@ -245,4 +247,11 @@ tbody tr:hover td{background:var(--sub)}
   .two{grid-template-columns:1fr}
   .find,.crumb{display:none}
   main{padding:16px}
+}
+
+/* 列印：表格不要被高度上限切掉，表頭每頁重複 */
+@media print{
+  .tw{max-height:none;overflow:visible}
+  thead{display:table-header-group}
+  thead th{position:static}
 }
