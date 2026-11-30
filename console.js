@@ -3697,6 +3697,7 @@ async function viewDuesRemind() {
       { label: '金額', right: 1, get: (x) => nt(x.amount) + ' 元' },
       { label: 'Email', get: (x) => x.email || '（沒有）' },
       { label: 'LINE 名稱', get: (x) => x.lineName || '' },
+      { label: '收款', get: () => '已收到款' },
       { label: '訊息', get: () => '複製' },
     ], rows, 'dues.remind');
     Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
@@ -3712,6 +3713,29 @@ async function viewDuesRemind() {
         boxEl.style.cssText = 'width:15px;height:15px;accent-color:var(--accent);cursor:pointer';
         boxEl.addEventListener('change', () => { if (boxEl.checked) picked[x.memberId] = x; else delete picked[x.memberId]; paintBar(); });
         first.append(boxEl);
+      }
+      // 倒數第二欄：這一位匯款進來了 → 建會費紀錄並直接入帳（延長會籍、寫日記帳、寄確認信）
+      const payCell = cells[cells.length - 2];
+      if (payCell) {
+        payCell.style.cursor = 'pointer';
+        payCell.style.color = 'var(--accent)';
+        payCell.style.fontWeight = '600';
+        payCell.title = '收到這一位的匯款了：建紀錄並直接入帳';
+        payCell.addEventListener('click', async () => {
+          const last5 = window.prompt(x.name + '（' + x.memberId + '）匯款帳號後五碼（可留空）：', '');
+          if (last5 === null) return;
+          if (!window.confirm('確定 ' + x.name + ' 的 ' + x.year + ' 年度會費 ' + nt(x.amount) + ' 元已經入帳嗎？\n按下去會延長會籍、寫一列日記帳、寄確認信給會員。')) return;
+          payCell.textContent = '處理中…';
+          const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'dues_settle', memberId: x.memberId, last5: last5.trim() });
+          if (!r || !r.ok) {
+            payCell.textContent = '已收到款';
+            say(false, '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+            return;
+          }
+          dropRowsCache();
+          say(true, r.text);
+          setTimeout(viewDuesRemind, 1200);
+        });
       }
       const copyCell = cells[cells.length - 1];
       if (copyCell) {
