@@ -1489,13 +1489,40 @@ if (volunteerLoginForm) {
 
   document.getElementById('volunteerLogout').addEventListener('click', () => signOut());
 
-  const workTabs = document.querySelectorAll('[data-work-tab]');
-  workTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      workTabs.forEach((t) => t.classList.toggle('active', t === tab));
-      document.querySelectorAll('[data-work]').forEach((panel) => (panel.hidden = panel.dataset.work !== tab.dataset.workTab));
+// ── 志工專區的控制面板：四個大按鈕，點了才展開那一塊 ──
+// 手機上一次只看一塊；網址帶 #tasks、#claim、#equipment、#archive 可以直接開。
+const vpTiles = document.querySelectorAll('[data-vp-open]');
+
+if (vpTiles.length) {
+  const vpPanels = document.querySelectorAll('[data-vp]');
+  const vpBox = document.getElementById('volunteerTiles');
+  const vpOpen = (name) => {
+    let found = false;
+    vpPanels.forEach((p) => {
+      const on = p.dataset.vp === name;
+      p.hidden = !on;
+      if (on) found = true;
     });
-  });
+    vpTiles.forEach((t) => t.classList.toggle('is-on', found && t.dataset.vpOpen === name));
+    if (found) {
+      const panel = document.querySelector('[data-vp="' + name + '"]');
+      if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return found;
+  };
+  const vpClose = () => {
+    vpPanels.forEach((p) => (p.hidden = true));
+    vpTiles.forEach((t) => t.classList.remove('is-on'));
+    if (vpBox && vpBox.scrollIntoView) vpBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  vpTiles.forEach((tile) => tile.addEventListener('click', () => {
+    if (tile.classList.contains('is-on')) vpClose();
+    else vpOpen(tile.dataset.vpOpen);
+  }));
+  document.querySelectorAll('[data-vp-back]').forEach((b) => b.addEventListener('click', vpClose));
+  const vpWanted = (location.hash || '').replace('#', '');
+  if (vpWanted) vpOpen(vpWanted);
+}
 
   // 請款表單已搬到 claim.html（志工與秘書處共用），這裡只剩任務報名
   const gather = {

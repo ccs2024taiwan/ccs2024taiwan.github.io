@@ -213,7 +213,7 @@ function go(key) {
   if (key === 'setup') return viewSetup();
   if (key === 'sync') return viewSync();
   if (key === 'approvals') return viewApprovals();
-  if (key === 'line') return viewSoon('LINE 小幫手', '指令一覽與自動回應的文案會在這裡設定：每個指令可以改觸發詞、回應文字，也能單獨關掉某個指令先停用。資料表已經在設定庫裡（line_command），畫面在下一批加上。');
+  if (key === 'line') return viewLine();
   if (key === 'connections') return viewSoon('連線', '藍新金流、LINE 官方帳號、Telegram、Google、MCP 的金鑰會在這裡設定。存進去只會顯示末四碼，每個連線都有「測試連線」與「複製 Webhook 網址」。畫面在下一批加上。');
   if (key.indexOf('soon:') === 0) { const p = key.split(':'); return viewSoon(p[1], p.slice(2).join(':')); }
   if (key === 'statement') return viewStatement();
@@ -4770,6 +4770,163 @@ async function viewForms() {
       agency: agency.value, project: project.value, no: no.value, amount: amount.value, date: date.value,
     }, btn));
     c.bar.append(btn);
+  }
+}
+
+// ── LINE 小幫手 ─────────────────────────────────────────
+// 狀態（金鑰、Webhook、兩個群組）、指令一覽、綁定名單、最近紀錄，以及兩顆測試用的按鈕。
+// 指令本身寫在 Apps Script 的 Line.gs 裡，這一頁照實列出來，不會各說各話。
+async function viewLine() {
+  $('crumb').textContent = 'LINE 小幫手 › 功能一覽';
+  const main = $('main');
+  main.replaceChildren();
+  const head = el('div', 'head');
+  const box = el('div');
+  const info = el('p', '', '讀取中…');
+  box.append(el('h1', 'page', 'LINE 小幫手'), info);
+  head.append(box, el('span', 'sp'));
+  main.append(head);
+  const sheet = el('div', 'sheet');
+  sheet.style.borderRadius = 'var(--r)';
+  main.append(sheet);
+
+  const out = el('p', 'hint');
+  out.hidden = true;
+  const say = (ok, text) => {
+    out.hidden = false;
+    out.className = ok ? 'hint' : 'err';
+    out.textContent = text;
+  };
+
+  const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_status' });
+  if (!r || !r.ok) { sheet.append(el('p', 'err', '讀不到 LINE 狀態：' + ((r && (r.message || r.error)) || '未知原因'))); return; }
+
+  const bound = (r.bindings || []).filter((b) => b.active).length;
+  info.textContent = (r.token.set ? '已連線' : '還沒輸入金鑰') + '　已綁定志工 ' + bound + ' 位' +
+    (r.weeklyDay && r.weeklyDay !== '否' ? '　每週' + r.weeklyDay + '發週報' : '　週報已關閉');
+
+  // 狀態
+  const status = el('div');
+  status.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:4px 0 16px';
+  [
+    ['Channel access token', r.token.set ? '已設定（末四碼 ' + r.token.tail + '）' : '還沒設定', r.token.set],
+    ['Webhook 網址', r.webhookSet ? '已產生' : '還沒產生', r.webhookSet],
+    ['志工群組', r.groupId || '還沒有（把小幫手邀進群組即可）', Boolean(r.groupId)],
+    ['理監事群組', r.officerGroupId || '還沒有（選填）', Boolean(r.officerGroupId)],
+  ].forEach(([label, value, ok]) => {
+    const card = el('div');
+    card.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:10px 12px';
+    const k = el('div', '', label);
+    k.style.cssText = 'font-size:12px;color:var(--muted)';
+    const v = el('div', '', value);
+    v.style.cssText = 'font-size:13.5px;margin-top:2px;' + (ok ? '' : 'color:var(--alert)');
+    card.append(k, v);
+    status.append(card);
+  });
+  sheet.append(status);
+
+  // 按鈕
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px';
+  const send = (what, label, confirmText) => {
+    const b = el('button', 'btn' + (what === 'weekly' ? ' pri' : ''));
+    b.type = 'button';
+    b.append(icon(what === 'weekly' ? 'doc' : 'check'), el('span', '', label));
+    b.addEventListener('click', async () => {
+      if (!window.confirm(confirmText)) return;
+      b.disabled = true;
+      say(true, '傳送中…');
+      const res = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_send', what: what });
+      b.disabled = false;
+      if (!res || !res.ok) return say(false, '沒有成功：' + ((res && (res.message || res.error)) || '未知原因'));
+      say(true, res.text);
+    });
+    bar.append(b);
+  };
+  send('test', '傳測試訊息到群組', '要傳一則測試訊息到志工群組嗎？');
+  send('weekly', '現在發進度週報', '要現在把各任務的進度週報發到志工群組嗎？（平常是每週自動發一次）');
+  if (r.webhook) {
+    const copy = el('button', 'btn quiet');
+    copy.type = 'button';
+    copy.append(icon('link'), el('span', '', '複製 Webhook 網址'));
+    copy.addEventListener('click', () => {
+      navigator.clipboard.writeText(r.webhook);
+      say(true, '已複製。貼到 LINE Developers → Messaging API → Webhook URL，然後按 Verify。');
+    });
+    bar.append(copy);
+  }
+  sheet.append(bar, out);
+  sheet.append(hint('金鑰只顯示末四碼，完整內容存在 Apps Script 的指令碼屬性，管理台看不到也傳不出去。要換金鑰請用試算表選單「LINE 小幫手 → ①輸入 Channel access token」。'));
+
+  // 指令一覽
+  const cmdBox = el('div');
+  cmdBox.style.cssText = 'margin:18px 0 0';
+  const h2 = el('h2', '', '志工群組與私訊可以用的指令');
+  h2.style.cssText = 'font-size:15px;margin:0 0 8px';
+  cmdBox.append(h2);
+  const lines = String(r.help || '').split('\n').filter((x) => x.trim());
+  const rows = lines.slice(1).map((text) => {
+    const m = /^([^\s　]+)[\s　]+(.*)$/.exec(text.trim());
+    return { cmd: m ? m[1] : text.trim(), what: m ? m[2] : '' };
+  });
+  cmdBox.append(finTable([
+    { label: '指令', get: (x) => x.cmd },
+    { label: '做什麼', get: (x) => x.what },
+  ], rows, 'line.cmd'));
+  const copyHelp = el('button', 'btn quiet');
+  copyHelp.type = 'button';
+  copyHelp.append(icon('doc'), el('span', '', '複製指令說明（貼到群組公告）'));
+  copyHelp.addEventListener('click', () => {
+    navigator.clipboard.writeText(r.help || '');
+    say(true, '已複製指令說明，可以貼到 LINE 群組的記事本或公告。');
+  });
+  cmdBox.append(copyHelp);
+  if (r.officerHelp) {
+    const h3 = el('h2', '', '理監事群組');
+    h3.style.cssText = 'font-size:15px;margin:18px 0 6px';
+    const pre = el('pre');
+    pre.style.cssText = 'white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.7;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--sub)';
+    pre.textContent = r.officerHelp;
+    cmdBox.append(h3, pre);
+  }
+  sheet.append(cmdBox);
+  sheet.append(hint('指令寫在 Apps Script 的 Line.gs 裡，這一頁是照實列出來的。要新增或改指令，跟我說要做什麼就好。'));
+
+  // 綁定名單
+  const bindBox = el('div');
+  bindBox.style.cssText = 'margin:20px 0 0';
+  const h4 = el('h2', '', '誰綁定了小幫手');
+  h4.style.cssText = 'font-size:15px;margin:0 0 8px';
+  bindBox.append(h4, hint('志工要先私訊小幫手「#綁定 綽號 手機末三碼」，機器人才認得他。退出的志工會自動失效。'));
+  if ((r.bindings || []).length) {
+    bindBox.append(finTable([
+      { label: '志工', get: (x) => x.who },
+      { label: 'LINE 名稱', get: (x) => x.lineName || '' },
+      { label: '綁定日期', get: (x) => x.at || '' },
+      { label: '狀態', get: (x) => (x.active ? '有效' : '已失效（非現任志工）') },
+    ], r.bindings, 'line.bind'));
+  } else {
+    bindBox.append(el('p', 'hint', '目前還沒有人綁定。'));
+  }
+  if ((r.unbound || []).length) {
+    bindBox.append(el('p', 'hint', '還沒綁定的現任志工（' + r.unbound.length + ' 位）：' + r.unbound.join('、')));
+  }
+  sheet.append(bindBox);
+
+  // 最近紀錄
+  if ((r.log || []).length) {
+    const logBox = el('div');
+    logBox.style.cssText = 'margin:20px 0 0';
+    const h5 = el('h2', '', '最近 30 筆紀錄');
+    h5.style.cssText = 'font-size:15px;margin:0 0 8px';
+    logBox.append(h5, hint('只記指令名稱與結果，不記聊天內容。'));
+    logBox.append(finTable([
+      { label: '時間', get: (x) => x.at },
+      { label: '類型', get: (x) => x.type },
+      { label: '指令／鍵', get: (x) => x.key },
+      { label: '結果', get: (x) => x.note },
+    ], r.log, 'line.log'));
+    sheet.append(logBox);
   }
 }
 

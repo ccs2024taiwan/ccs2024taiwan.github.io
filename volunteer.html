@@ -124,64 +124,96 @@
               <div class="stat-item"><strong id="vAttended">0</strong><span>出席次數</span></div>
               <div class="stat-item"><strong id="vTasks">0</strong><span>參與任務數</span></div>
             </div>
-            <p class="form-note" style="margin: -14px 0 26px">服務時數與積分由秘書處在每次任務後統一登錄，你不用自己填。</p>
+            <p class="form-note" style="margin: -14px 0 22px">服務時數與積分由秘書處在每次任務後統一登錄，你不用自己填。</p>
 
-            <div class="panel reminder-panel">
-              <h3>我的任務提醒</h3>
-              <ul id="reminderList" class="reminder-list"></ul>
-              <p id="reminderEmpty" class="form-note">目前沒有兩週內到期的工作。加入任務後，該任務的工作時程會出現在這裡，快到期時也會寄信提醒你。</p>
-            </div>
+            <!-- 控制面板：四個大按鈕，點了下面才展開對應的內容 -->
+            <nav class="vp-tiles" id="volunteerTiles" aria-label="志工作業">
+              <button class="vp-tile" type="button" data-vp-open="tasks">
+                <span class="vp-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg></span>
+                <strong>任務紀錄</strong>
+                <small>報名任務、看提醒與服務紀錄</small>
+                <em class="vp-badge" id="vpTaskBadge" hidden></em>
+              </button>
+              <button class="vp-tile" type="button" data-vp-open="claim">
+                <span class="vp-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" /><path d="M9 8h6M9 12h6" /></svg></span>
+                <strong>請款申請</strong>
+                <small>填單、附單據、查審核進度</small>
+              </button>
+              <button class="vp-tile" type="button" data-vp-open="equipment">
+                <span class="vp-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h18v12H3z" /><path d="M8 7V5h8v2" /></svg></span>
+                <strong>器材管理</strong>
+                <small>借用申請、核准進度、歸還</small>
+              </button>
+              <button class="vp-tile" type="button" data-vp-open="archive">
+                <span class="vp-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v4H4z" /><path d="M6 9v10h12V9" /><path d="M10 13h4" /></svg></span>
+                <strong>建檔登錄</strong>
+                <small>活動辦完後填資料、上傳照片</small>
+              </button>
+            </nav>
 
-            <div class="panel reminder-panel">
-              <h3>器材借用</h3>
-              <p class="form-note" style="margin: 0 0 10px">投影機、關東旗、帳篷…協會的器材，到專屬頁面申請、查核准進度、約交還時間。</p>
-              <a class="btn btn-secondary" href="equipment.html?as=volunteer">我的器材 →</a>
-            </div>
+            <!-- 任務紀錄 -->
+            <div class="vp-panel" data-vp="tasks" hidden>
+              <div class="vp-head"><h2>任務紀錄</h2><button class="small-btn" type="button" data-vp-back>← 回控制面板</button></div>
 
-            <div class="panel reminder-panel">
-              <h3>活動建檔</h3>
-              <p class="form-note" style="margin: 0 0 10px">活動辦完後填資料、上傳照片與簽到表；召集人送交後，秘書處結案時會自動產生成果報告並把工作人員寫進參與紀錄。</p>
-              <a class="btn btn-secondary" href="archive.html">活動建檔 →</a>
-            </div>
+              <div class="panel reminder-panel">
+                <h3>我的任務提醒</h3>
+                <ul id="reminderList" class="reminder-list"></ul>
+                <p id="reminderEmpty" class="form-note">目前沒有兩週內到期的工作。加入任務後，該任務的工作時程會出現在這裡，快到期時也會寄信提醒你。</p>
+              </div>
 
-            <div class="member-tabs" role="group" aria-label="志工作業">
-              <button class="tab-button active" type="button" data-work-tab="signup">任務報名</button>
-              <button class="tab-button" type="button" data-work-tab="expense">請款申請</button>
-            </div>
+              <div class="form-card zone-card">
+                <h3>任務報名</h3>
+                <p class="form-note" style="margin-top: 0">勾選想參加的任務後送出。秘書長審核後會用 Email 通知你；通過後，該任務的工作提醒也會開始出現在上方。</p>
+                <form data-volunteer-form="signup">
+                  <div id="taskList" class="task-list"></div>
+                  <p id="taskEmpty" class="form-note" hidden>目前沒有招募中的任務。</p>
+                  <div class="form-group"><label for="sNote">想說的話</label><input id="sNote" name="note" type="text" placeholder="例：那天下午才有空、可以幫忙攝影" /></div>
+                  <button id="signupSubmit" class="btn btn-primary" type="submit">送出報名</button>
+                </form>
+                <p class="form-error" role="alert" hidden></p>
+                <div class="form-success" role="status">已送出報名，審核結果會用 Email 通知你。</div>
+              </div>
 
-            <div class="form-card zone-card" data-work="signup">
-              <h3>任務報名</h3>
-              <p class="form-note" style="margin-top: 0">勾選想參加的任務後送出。秘書長審核後會用 Email 通知你；通過後，該任務的工作提醒也會開始出現在上方。</p>
-              <form data-volunteer-form="signup">
-                <div id="taskList" class="task-list"></div>
-                <p id="taskEmpty" class="form-note" hidden>目前沒有招募中的任務。</p>
-                <div class="form-group"><label for="sNote">想說的話</label><input id="sNote" name="note" type="text" placeholder="例：那天下午才有空、可以幫忙攝影" /></div>
-                <button id="signupSubmit" class="btn btn-primary" type="submit">送出報名</button>
-              </form>
-              <p class="form-error" role="alert" hidden></p>
-              <div class="form-success" role="status">已送出報名，審核結果會用 Email 通知你。</div>
-            </div>
-
-            <div class="form-card zone-card" data-work="expense" hidden>
-              <h3>請款申請</h3>
-              <p class="form-note" style="margin-top: 0">一張請款單可以列好幾個品項，每項各填金額、消費日期、單據種類與任務；送出後秘書處逐項審核、一次撥款。</p>
-              <p class="link-row" style="justify-content: flex-start"><a class="btn btn-primary" href="claim.html?as=volunteer">到請款頁填單 →</a></p>
-              <div class="receipt-note">
-                <strong>收據正本請交給秘書長</strong>
-                <p>當面交付，或郵寄到：<span id="receiptAddress"></span></p>
+              <div class="panel reminder-panel">
+                <h3>我的服務紀錄（最近 30 筆）</h3>
+                <div class="member-table-wrap">
+                  <table class="member-table">
+                    <thead><tr><th>日期</th><th>任務</th><th>角色</th><th>時數</th><th>狀態</th></tr></thead>
+                    <tbody id="volunteerHistory"></tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
 
-        <section class="section section-alt">
-          <div class="container">
-            <div class="section-heading"><p class="eyebrow">我的服務紀錄</p><h2>最近 30 筆</h2></div>
-            <div class="member-table-wrap">
-              <table class="member-table">
-                <thead><tr><th>日期</th><th>任務</th><th>角色</th><th>時數</th><th>狀態</th></tr></thead>
-                <tbody id="volunteerHistory"></tbody>
-              </table>
+            <!-- 請款申請 -->
+            <div class="vp-panel" data-vp="claim" hidden>
+              <div class="vp-head"><h2>請款申請</h2><button class="small-btn" type="button" data-vp-back>← 回控制面板</button></div>
+              <div class="form-card zone-card">
+                <p class="form-note" style="margin-top: 0">一張請款單可以列好幾個品項，每項各填金額、消費日期、單據種類與任務；送出後秘書處逐項審核、一次撥款。</p>
+                <p class="link-row" style="justify-content: flex-start"><a class="btn btn-primary" href="claim.html?as=volunteer">到請款頁填單 →</a></p>
+                <div class="receipt-note">
+                  <strong>收據正本請交給秘書長</strong>
+                  <p>當面交付，或郵寄到：<span id="receiptAddress"></span></p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 器材管理 -->
+            <div class="vp-panel" data-vp="equipment" hidden>
+              <div class="vp-head"><h2>器材管理</h2><button class="small-btn" type="button" data-vp-back>← 回控制面板</button></div>
+              <div class="form-card zone-card">
+                <p class="form-note" style="margin-top: 0">投影機、關東旗、帳篷…協會的器材，到專屬頁面申請、查核准進度、約交還時間。會員提供出借的器材也在同一頁。</p>
+                <p class="link-row" style="justify-content: flex-start"><a class="btn btn-primary" href="equipment.html?as=volunteer">我的器材 →</a></p>
+              </div>
+            </div>
+
+            <!-- 建檔登錄 -->
+            <div class="vp-panel" data-vp="archive" hidden>
+              <div class="vp-head"><h2>建檔登錄</h2><button class="small-btn" type="button" data-vp-back>← 回控制面板</button></div>
+              <div class="form-card zone-card">
+                <p class="form-note" style="margin-top: 0">活動辦完後填資料、上傳照片與簽到表；召集人送交後，秘書處結案時會自動產生成果報告，並把工作人員寫進參與紀錄。</p>
+                <p class="link-row" style="justify-content: flex-start"><a class="btn btn-primary" href="archive.html">活動建檔 →</a></p>
+              </div>
             </div>
           </div>
         </section>

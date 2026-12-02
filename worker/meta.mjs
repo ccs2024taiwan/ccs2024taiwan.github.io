@@ -778,7 +778,7 @@ export const menus = [
 
   // LINE 小幫手：兩個子項目
   { id: 'g_line', area: 'admin', label: 'LINE 小幫手', icon: 'menu', kind: 'group', sort: 55 },
-  { id: 'line_cmd', area: 'admin', parent_id: 'g_line', label: '功能一覽', icon: 'rows', kind: 'page', target: 'soon:LINE 功能一覽:每個指令的觸發詞、回應文案、適用範圍與開關。測試期間可以單獨關掉某個指令，不用停整個機器人。資料表已經在設定庫裡（line_command）。', sort: 56 },
+  { id: 'line_cmd', area: 'admin', parent_id: 'g_line', label: '功能一覽', icon: 'rows', kind: 'page', target: 'line', sort: 56, roles: ['staff', 'admin'] },
   { id: 'line_auto', area: 'admin', parent_id: 'g_line', label: '自動回應', icon: 'doc', kind: 'page', target: 'soon:自動回應:關鍵字自動回覆的文案設定，改文字不用改程式。', sort: 57 },
 
   { id: 'g_sys', area: 'admin', label: '系統', icon: 'gear', kind: 'group', sort: 60 },
