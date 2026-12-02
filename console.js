@@ -4897,19 +4897,23 @@ async function viewLine() {
   bindBox.style.cssText = 'margin:20px 0 0';
   const h4 = el('h2', '', '誰綁定了小幫手');
   h4.style.cssText = 'font-size:15px;margin:0 0 8px';
-  bindBox.append(h4, hint('志工要先私訊小幫手「#綁定 綽號 手機末三碼」，機器人才認得他。退出的志工會自動失效。'));
+  bindBox.append(h4, hint('志工私訊小幫手「#綁定 綽號 手機末三碼」；理監事用「#綁定 會員編號 手機末三碼」（例：#綁定 B00014 678），兩種名單分開比對。退出的志工與卸任的理監事會自動失效。'));
   if ((r.bindings || []).length) {
     bindBox.append(finTable([
-      { label: '志工', get: (x) => x.who },
+      { label: '身分', get: (x) => x.kind || '志工' },
+      { label: '姓名／綽號', get: (x) => (x.title ? x.title + ' ' : '') + x.who },
       { label: 'LINE 名稱', get: (x) => x.lineName || '' },
       { label: '綁定日期', get: (x) => x.at || '' },
-      { label: '狀態', get: (x) => (x.active ? '有效' : '已失效（非現任志工）') },
+      { label: '狀態', get: (x) => (x.active ? '有效' : x.kind === '理監事' ? '已失效（已卸任）' : '已失效（非現任志工）') },
     ], r.bindings, 'line.bind'));
   } else {
     bindBox.append(el('p', 'hint', '目前還沒有人綁定。'));
   }
   if ((r.unbound || []).length) {
     bindBox.append(el('p', 'hint', '還沒綁定的現任志工（' + r.unbound.length + ' 位）：' + r.unbound.join('、')));
+  }
+  if ((r.unboundOfficers || []).length) {
+    bindBox.append(el('p', 'hint', '還沒綁定的理監事（' + r.unboundOfficers.length + ' 位）：' + r.unboundOfficers.join('、')));
   }
   sheet.append(bindBox);
 
