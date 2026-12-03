@@ -390,6 +390,35 @@ export const objects = [
     ],
   },
   {
+    // LINE 小幫手的綁定：哪個 LINE 帳號是哪一位志工／理監事。2026-12-03 正本搬到 D1。
+    // LINE 用戶 ID 等同個人識別碼，privacy=secret（只有秘書長看得到，官網任何 API 都不回傳）。
+    id: 'line_bind', label: 'LINE 綁定', icon: 'menu', sort: 58,
+    title_field: 'who', source: 'd1',
+    extras: { sort: { field: 'bound_at', dir: 'desc' } },
+    acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['staff'] },
+    fields: [
+      F('user_id', 'LINE用戶ID', 'text', { ...sec, ...req, from: 'LINE用戶ID' }),
+      F('who', '志工', 'text', { ...stf, ...list, ...req, from: '志工', help: '志工填綽號、理監事填本名' }),
+      F('line_name', 'LINE名稱', 'text', { ...stf, ...list, from: 'LINE名稱' }),
+      F('bound_at', '綁定時間', 'datetime', { ...stf, ...list, from: '綁定時間' }),
+      F('kind', '身分', 'select', { ...stf, ...list, from: '身分', options: { items: ['志工', '理監事'], facet: 1 },
+        help: '留空＝志工。理監事是用會員編號綁的，另外一組' }),
+    ],
+  },
+  {
+    // LINE 推播與指令的紀錄（只記指令名稱與結果，不記聊天內容）
+    id: 'line_log', label: 'LINE 紀錄', icon: 'clock', sort: 59,
+    title_field: 'key', source: 'd1',
+    extras: { sort: { field: 'at', dir: 'desc' } },
+    acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
+    fields: [
+      F('at', '時間', 'datetime', { ...stf, ...list, from: '時間' }),
+      F('type', '類型', 'text', { ...stf, ...list, from: '類型', options: { facet: 1 } }),
+      F('key', '鍵', 'text', { ...stf, ...list, from: '鍵' }),
+      F('note', '內容摘要', 'text', { ...stf, ...list, from: '內容摘要' }),
+    ],
+  },
+  {
     // 活動建檔（過往成果的來源）
     // 活動建檔：志工在官網 archive.html 填，秘書處審核結案。2026-11-23 正本搬到 D1（試算表那兩張改名「（舊）」）
     id: 'archive', label: '活動建檔', icon: 'doc', sort: 96,
@@ -779,7 +808,9 @@ export const menus = [
   // LINE 小幫手：兩個子項目
   { id: 'g_line', area: 'admin', label: 'LINE 小幫手', icon: 'menu', kind: 'group', sort: 55 },
   { id: 'line_cmd', area: 'admin', parent_id: 'g_line', label: '功能一覽', icon: 'rows', kind: 'page', target: 'line', sort: 56, roles: ['staff', 'admin'] },
-  { id: 'line_auto', area: 'admin', parent_id: 'g_line', label: '自動回應', icon: 'doc', kind: 'page', target: 'soon:自動回應:關鍵字自動回覆的文案設定，改文字不用改程式。', sort: 57 },
+  { id: 'line_bindings', area: 'admin', parent_id: 'g_line', label: '綁定名單', icon: 'user', kind: 'object', target: 'line_bind', sort: 57, roles: ['staff', 'admin'] },
+  { id: 'line_logs', area: 'admin', parent_id: 'g_line', label: '推播紀錄', icon: 'clock', kind: 'object', target: 'line_log', sort: 58, roles: ['staff', 'admin'] },
+  { id: 'line_auto', area: 'admin', parent_id: 'g_line', label: '自動回應', icon: 'doc', kind: 'page', target: 'soon:自動回應:關鍵字自動回覆的文案設定，改文字不用改程式。', sort: 59 },
 
   { id: 'g_sys', area: 'admin', label: '系統', icon: 'gear', kind: 'group', sort: 60 },
   { id: 'adm_setup', area: 'admin', parent_id: 'g_sys', label: '系統設定', icon: 'cube', kind: 'page', target: 'setup', sort: 61, roles: ['staff', 'admin'] },

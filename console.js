@@ -4798,11 +4798,84 @@ async function viewLine() {
     out.textContent = text;
   };
 
+  // 綁定與紀錄的正本在資料庫：先讀它（0.1 秒）把表畫出來，
+  // 狀態（金鑰、Webhook、群組）與指令一覽要問 Apps Script（會慢幾秒），回來再補上去。
+  const fast = await loadFinance(['line_bind', 'line_log']);
+  const bindRows = (fast.line_bind || []).map((x) => x.data || {});
+  const logRows = (fast.line_log || []).map((x) => x.data || {});
+
+  const statusBox = el('div');
+  const cmdHost = el('div');
+  const bindHost = el('div');
+  const logHost = el('div');
+  sheet.append(statusBox, cmdHost, bindHost, logHost);
+
+  const paintBind = (status) => {
+    bindHost.replaceChildren();
+    const title = el('h2', '', '誰綁定了小幫手');
+    title.style.cssText = 'font-size:15px;margin:20px 0 8px';
+    bindHost.append(title, hint('志工私訊小幫手「#綁定 綽號 手機末三碼」；理監事用「#綁定 會員編號 手機末三碼」（例：#綁定 B00014 678），兩種名單分開比對。退出的志工與卸任的理監事會自動失效。'));
+    const live = {};
+    ((status && status.bindings) || []).forEach((b) => (live[b.kind + '｜' + b.who] = b));
+    const rows = bindRows.map((b) => {
+      const kind = String(b.kind || '').trim() || '志工';
+      const who = String(b.who || '').trim();
+      const hit = live[kind + '｜' + who];
+      return {
+        kind: kind, who: who, title: hit ? hit.title : '',
+        lineName: String(b.line_name || '').trim(),
+        at: String(b.bound_at || '').slice(0, 10),
+        state: hit ? (hit.active ? '有效' : kind === '理監事' ? '已失效（已卸任）' : '已失效（非現任志工）')
+          : (status ? '名冊裡找不到這個人' : '確認中…'),
+      };
+    });
+    if (rows.length) {
+      bindHost.append(finTable([
+        { label: '身分', get: (x) => x.kind },
+        { label: '姓名／綽號', get: (x) => (x.title ? x.title + ' ' : '') + x.who },
+        { label: 'LINE 名稱', get: (x) => x.lineName },
+        { label: '綁定日期', get: (x) => x.at },
+        { label: '狀態', get: (x) => x.state },
+      ], rows, 'line.bind'));
+    } else {
+      bindHost.append(el('p', 'hint', '目前還沒有人綁定。（試算表上如果有舊資料，請先到試算表按「搬家（只做一次）→ 匯入 LINE 綁定與紀錄」。）'));
+    }
+    if (status && (status.unbound || []).length) {
+      bindHost.append(el('p', 'hint', '還沒綁定的現任志工（' + status.unbound.length + ' 位）：' + status.unbound.join('、')));
+    }
+    if (status && (status.unboundOfficers || []).length) {
+      bindHost.append(el('p', 'hint', '還沒綁定的理監事（' + status.unboundOfficers.length + ' 位）：' + status.unboundOfficers.join('、')));
+    }
+  };
+
+  const paintLog = () => {
+    logHost.replaceChildren();
+    if (!logRows.length) return;
+    const title = el('h2', '', '最近 30 筆紀錄');
+    title.style.cssText = 'font-size:15px;margin:20px 0 8px';
+    logHost.append(title, hint('只記指令名稱與結果，不記聊天內容。'));
+    const rows = logRows.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 30)
+      .map((x) => ({ at: String(x.at || '').replace('T', ' ').slice(5, 16), type: x.type || '', key: x.key || '', note: x.note || '' }));
+    logHost.append(finTable([
+      { label: '時間', get: (x) => x.at },
+      { label: '類型', get: (x) => x.type },
+      { label: '指令／鍵', get: (x) => x.key },
+      { label: '結果', get: (x) => x.note },
+    ], rows, 'line.log'));
+  };
+
+  info.textContent = '綁定 ' + bindRows.length + ' 筆　紀錄 ' + logRows.length + ' 筆　狀態確認中…';
+  paintBind(null);
+  paintLog();
+
   const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_status' });
-  if (!r || !r.ok) { sheet.append(el('p', 'err', '讀不到 LINE 狀態：' + ((r && (r.message || r.error)) || '未知原因'))); return; }
+  if (!r || !r.ok) {
+    statusBox.append(el('p', 'err', '讀不到金鑰與群組狀態：' + ((r && (r.message || r.error)) || '未知原因') + '（上面的名單是資料庫裡的，還是準的）'));
+    return;
+  }
 
   const bound = (r.bindings || []).filter((b) => b.active).length;
-  info.textContent = (r.token.set ? '已連線' : '還沒輸入金鑰') + '　已綁定志工 ' + bound + ' 位' +
+  info.textContent = (r.token.set ? '已連線' : '還沒輸入金鑰') + '　有效綁定 ' + bound + ' 位　紀錄 ' + logRows.length + ' 筆' +
     (r.weeklyDay && r.weeklyDay !== '否' ? '　每週' + r.weeklyDay + '發週報' : '　週報已關閉');
 
   // 狀態
@@ -4823,7 +4896,7 @@ async function viewLine() {
     card.append(k, v);
     status.append(card);
   });
-  sheet.append(status);
+  statusBox.append(status);
 
   // 按鈕
   const bar = el('div');
@@ -4855,8 +4928,8 @@ async function viewLine() {
     });
     bar.append(copy);
   }
-  sheet.append(bar, out);
-  sheet.append(hint('金鑰只顯示末四碼，完整內容存在 Apps Script 的指令碼屬性，管理台看不到也傳不出去。要換金鑰請用試算表選單「LINE 小幫手 → ①輸入 Channel access token」。'));
+  statusBox.append(bar, out);
+  statusBox.append(hint('金鑰只顯示末四碼，完整內容存在 Apps Script 的指令碼屬性，管理台看不到也傳不出去。要換金鑰請用試算表選單「LINE 小幫手 → ①輸入 Channel access token」。'));
 
   // 指令一覽
   const cmdBox = el('div');
@@ -4889,49 +4962,11 @@ async function viewLine() {
     pre.textContent = r.officerHelp;
     cmdBox.append(h3, pre);
   }
-  sheet.append(cmdBox);
-  sheet.append(hint('指令寫在 Apps Script 的 Line.gs 裡，這一頁是照實列出來的。要新增或改指令，跟我說要做什麼就好。'));
+  cmdHost.append(cmdBox);
+  cmdHost.append(hint('指令寫在 Apps Script 的 Line.gs 裡，這一頁是照實列出來的。要新增或改指令，跟我說要做什麼就好。'));
 
-  // 綁定名單
-  const bindBox = el('div');
-  bindBox.style.cssText = 'margin:20px 0 0';
-  const h4 = el('h2', '', '誰綁定了小幫手');
-  h4.style.cssText = 'font-size:15px;margin:0 0 8px';
-  bindBox.append(h4, hint('志工私訊小幫手「#綁定 綽號 手機末三碼」；理監事用「#綁定 會員編號 手機末三碼」（例：#綁定 B00014 678），兩種名單分開比對。退出的志工與卸任的理監事會自動失效。'));
-  if ((r.bindings || []).length) {
-    bindBox.append(finTable([
-      { label: '身分', get: (x) => x.kind || '志工' },
-      { label: '姓名／綽號', get: (x) => (x.title ? x.title + ' ' : '') + x.who },
-      { label: 'LINE 名稱', get: (x) => x.lineName || '' },
-      { label: '綁定日期', get: (x) => x.at || '' },
-      { label: '狀態', get: (x) => (x.active ? '有效' : x.kind === '理監事' ? '已失效（已卸任）' : '已失效（非現任志工）') },
-    ], r.bindings, 'line.bind'));
-  } else {
-    bindBox.append(el('p', 'hint', '目前還沒有人綁定。'));
-  }
-  if ((r.unbound || []).length) {
-    bindBox.append(el('p', 'hint', '還沒綁定的現任志工（' + r.unbound.length + ' 位）：' + r.unbound.join('、')));
-  }
-  if ((r.unboundOfficers || []).length) {
-    bindBox.append(el('p', 'hint', '還沒綁定的理監事（' + r.unboundOfficers.length + ' 位）：' + r.unboundOfficers.join('、')));
-  }
-  sheet.append(bindBox);
-
-  // 最近紀錄
-  if ((r.log || []).length) {
-    const logBox = el('div');
-    logBox.style.cssText = 'margin:20px 0 0';
-    const h5 = el('h2', '', '最近 30 筆紀錄');
-    h5.style.cssText = 'font-size:15px;margin:0 0 8px';
-    logBox.append(h5, hint('只記指令名稱與結果，不記聊天內容。'));
-    logBox.append(finTable([
-      { label: '時間', get: (x) => x.at },
-      { label: '類型', get: (x) => x.type },
-      { label: '指令／鍵', get: (x) => x.key },
-      { label: '結果', get: (x) => x.note },
-    ], r.log, 'line.log'));
-    sheet.append(logBox);
-  }
+  // 名單與紀錄在上面已經用資料庫的資料畫好了，這裡只補「有效／失效」與「還沒綁定」
+  paintBind(r);
 }
 
 async function viewPermits() {
