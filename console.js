@@ -256,7 +256,7 @@ function viewDash() {
     const t = el('div', 'tile');
     const k = el('span', 'k');
     k.append(icon(o.icon), el('span', '', o.label));
-    t.append(k, el('span', 'v', String(o.count)), el('span', 's', o.sync ? '同步於 ' + fmtDate(o.sync.at) : '尚未同步'));
+    t.append(k, el('span', 'v', String(o.count)), el('span', 's', o.sync ? '同步於 ' + fmtDate(o.sync.at) : o.here ? '正本在這裡' : '尚未同步'));
     t.addEventListener('click', () => go('o:' + o.id));
     t.style.cursor = 'pointer';
     tiles.append(t);
@@ -271,7 +271,7 @@ function viewDash() {
 
   const panel = el('div', 'sheet');
   panel.style.borderRadius = 'var(--r)';
-  panel.append(hint('這些數字來自官網資料庫（D1）。資料由試算表每天自動同步，也可以在試算表按「同步：立刻同步到官網資料庫」手動更新。'));
+  panel.append(hint('這些數字來自官網資料庫（D1）。標「正本在資料庫」的就是在這裡建立與修改的，不需要同步；標日期的是從試算表鏡像過來的（每天自動，也可以在試算表按「同步 → 立刻同步」）。'));
   const table = el('table');
   table.append(headerRow(['資料', '筆數', '最近同步', '來源']));
   const body = el('tbody');
@@ -291,7 +291,7 @@ function viewDash() {
     const count = el('td', 'num mono', String(o.count));
     const at = el('td', 'mono', o.sync ? fmtDate(o.sync.at) : '—');
     const src = el('td');
-    src.append(o.sync ? el('span', 'tag plain', o.sync.source) : el('span', 'tag', '尚未同步'));
+    src.append(o.sync ? el('span', 'tag plain', o.sync.source) : el('span', 'tag plain', o.here ? '正本在資料庫' : '尚未同步'));
     tr.append(first, count, at, src);
     tr.style.cursor = 'pointer';
     tr.addEventListener('click', () => go('o:' + o.id));

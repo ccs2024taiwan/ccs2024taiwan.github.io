@@ -473,7 +473,11 @@ async function api(request, env, url) {
     (sync.results || []).forEach((r) => (syncById[r.object_id] = { at: r.synced_at, rows: r.rows, source: r.source }));
     return ok({
       role: role,
-      objects: mine.map((o) => ({ id: o.id, label: o.label, icon: o.icon, count: byId[o.id] || 0, sync: syncById[o.id] || null })),
+      // here=true：正本就在這個資料庫（不需要同步）；false＝還是從試算表鏡像過來的
+      objects: mine.map((o) => ({
+        id: o.id, label: o.label, icon: o.icon, count: byId[o.id] || 0,
+        here: ownedHere(o), sync: syncById[o.id] || null,
+      })),
       totalRecords: Object.keys(byId).reduce((n, k) => n + byId[k], 0),
     });
   }
