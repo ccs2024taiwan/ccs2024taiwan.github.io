@@ -200,6 +200,7 @@ function canDelete(obj) {
 let PENDING_COUNT = null;
 
 async function start(me) {
+  navWire(); // 手機的選單開關
   ME = me;
   const [meta, stats, pending] = await Promise.all([db('meta'), db('stats'), db('pending').catch(() => null)]);
   META = meta;
@@ -225,6 +226,28 @@ function showError(message) {
 // 左欄完全由設定庫的選單決定（meta_menu 的 area=admin）。主項目一行；有子項目的會收起來，點一下展開。
 // 子項目不會另外佔一行 —— 像「工作進度」是點開某個任務之後才出現的段落，不是左欄項目。
 let OPEN_GROUP = null;
+// 手機：左欄平常收起來，按上面那顆選單鈕滑出來；點了任何一個項目就收回去
+function navOpen(on) {
+  const side = $('side');
+  const scrim = $('navScrim');
+  const btn = $('navToggle');
+  if (!side) return;
+  const wide = window.matchMedia('(min-width:981px)').matches;
+  const show = Boolean(on) && !wide;
+  side.classList.toggle('open', show);
+  if (scrim) scrim.hidden = !show;
+  if (btn) btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+}
+
+function navWire() {
+  const btn = $('navToggle');
+  const scrim = $('navScrim');
+  if (btn) btn.addEventListener('click', () => navOpen(!$('side').classList.contains('open')));
+  if (scrim) scrim.addEventListener('click', () => navOpen(false));
+  window.addEventListener('resize', () => { if (window.matchMedia('(min-width:981px)').matches) navOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') navOpen(false); });
+}
+
 function buildNav() {
   const list = $('navList');
   list.replaceChildren();
@@ -275,6 +298,7 @@ function buildNav() {
 function go(key) {
   current = key;
   location.hash = key;
+  navOpen(false); // 手機上點完選單就收回去
   if (META && META.menus) {
     const hit = META.menus.find((m) => m.area === 'admin' && (m.parent || m.parent_id) && (m.kind === 'object' ? 'o:' + m.target : m.target === 'dashboard' ? 'dash' : m.target) === key);
     const owner = hit ? (hit.parent || hit.parent_id) : null;

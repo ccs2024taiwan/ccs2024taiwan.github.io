@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..700&family=Noto+Serif+TC:wght@600&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <link rel="stylesheet" href="console.css?v=20261206a" />
+    <link rel="stylesheet" href="console.css?v=20261206b" />
   </head>
   <body>
     <svg style="display:none" aria-hidden="true">
@@ -56,7 +56,8 @@
 
     <!-- 主畫面 -->
     <div class="app" id="app" hidden>
-      <nav class="side" aria-label="主選單">
+      <div class="navscrim" id="navScrim" hidden></div>
+      <nav class="side" id="side" aria-label="主選單">
         <div class="mark"><span class="ring"><svg><use href="#i-home" /></svg></span><b>寓委聯</b></div>
         <div id="navList"></div>
         <div class="foot">
@@ -66,6 +67,7 @@
       </nav>
       <div class="wrap">
         <div class="bar">
+          <button class="navbtn" type="button" id="navToggle" aria-label="選單" aria-expanded="false"><svg><use href="#i-rows" /></svg></button>
           <div class="crumb" id="crumb"></div>
           <label class="find"><svg><use href="#i-find" /></svg><input id="q" type="search" placeholder="在這一頁搜尋" /></label>
           <div class="who"><i id="whoInitial"></i><span id="whoName"></span></div>
@@ -74,6 +76,6 @@
       </div>
     </div>
 
-    <script src="console.js?v=20261206a"></script>
+    <script src="console.js?v=20261206b"></script>
   </body>
 </html>
