@@ -27,6 +27,9 @@ const icon = (name) => {
   return svg;
 };
 const fmtDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '');
+// 今天與現在（照本機時間，不要用 toISOString：台灣早上八點前會變成前一天）
+const today10 = (d) => { const x = d || new Date(); const p = (n) => ('0' + n).slice(-2); return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate()); };
+const now16 = (d) => { const x = d || new Date(); const p = (n) => ('0' + n).slice(-2); return today10(x) + ' ' + p(x.getHours()) + ':' + p(x.getMinutes()); };
 
 const session = {
   get() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } },
@@ -3063,7 +3066,7 @@ async function stockTake(edition, count, data) {
   const take = free.slice(0, count);
   const from = Number(take[0].data.seq) || 0;
   const to = Number(take[take.length - 1].data.seq) || 0;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = today10();
   // 收入平均分到每一本（餘數給第一本），這樣每一列都看得到金額，加總也還是原來的數字
   const total = Math.round(Number(data.income) || 0);
   const each = count ? Math.floor(total / count) : 0;
@@ -3318,7 +3321,7 @@ async function viewStock() {
       if (source === null || !source.trim()) return;
       const use = window.prompt('給誰／做什麼（用途欄）', '');
       if (use === null) return;
-      await save(list, (row, i) => ({ state: '已出', source: source.trim(), use: use.trim() || row.data.use || '', out_at: new Date().toISOString().slice(0, 10) }));
+      await save(list, (row, i) => ({ state: '已出', source: source.trim(), use: use.trim() || row.data.use || '', out_at: today10() }));
     });
     act('標為預留', async (list) => {
       if (!window.confirm('把勾選的 ' + list.length + ' 本標成「預留」？')) return;
@@ -3656,7 +3659,7 @@ async function viewLedgerEntry(kind) {
   const dateInput = el('input');
   dateInput.type = 'date';
   dateInput.style.cssText = style;
-  dateInput.value = new Date().toISOString().slice(0, 10);
+  dateInput.value = today10();
   const amountInput = el('input');
   amountInput.type = 'number';
   amountInput.min = '0';
@@ -3967,7 +3970,7 @@ function eventIndex(events, regs) {
 
 // 日期離今天最近的那一場（沒有日期的排最後）
 function nearestEvent(list) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = today10();
   const gap = (e) => {
     if (!e.date) return 1e9;
     return Math.abs((new Date(e.date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
@@ -4134,7 +4137,29 @@ async function viewSignups() {
       remindBtn.disabled = false;
       say(Boolean(r && r.ok), r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
     });
-    bar.append(sheetBtn, attendBtn, remindBtn);
+    const wordBtn = el('button', 'btn quiet');
+    wordBtn.type = 'button';
+    wordBtn.append(icon('doc'), el('span', '', 'Word 簽到表'));
+    wordBtn.addEventListener('click', async () => {
+      wordBtn.disabled = true;
+      say(true, '正在產生簽到表的 Google 文件與 Word 檔…');
+      const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'sign_doc', id: eventId });
+      wordBtn.disabled = false;
+      if (!r || !r.ok) return say(false, '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+      out.hidden = false;
+      out.className = 'hint';
+      out.replaceChildren(el('span', '', r.text + '　'));
+      [[r.wordUrl, '下載 Word 檔'], [r.docUrl, '開 Google 文件'], [r.folderUrl, '開資料夾']].forEach((pair) => {
+        if (!pair[0]) return;
+        const a = el('a', '', pair[1]);
+        a.href = pair[0];
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.style.marginRight = '10px';
+        out.append(a);
+      });
+    });
+    bar.append(sheetBtn, attendBtn, wordBtn, remindBtn);
     if (mode === 'sheet') {
       const printBtn = el('button', 'btn pri');
       printBtn.type = 'button';
@@ -4164,7 +4189,7 @@ async function viewSignups() {
     if (!mayEdit) return;
     const now = p.attend === '出席' ? '' : '出席';
     btn.disabled = true;
-    const patch = { attend: now, attend_at: now ? new Date().toISOString().slice(0, 16).replace('T', ' ') : '' };
+    const patch = { attend: now, attend_at: now ? now16() : '' };
     const r = await db('save', { object: 'registration', id: p.rowId, data: patch });
     btn.disabled = false;
     if (!r.ok) return say(false, p.name + ' 存不進去：' + (r.message || r.error));
@@ -4361,7 +4386,7 @@ function walkInForm(e, regRows, done) {
     if (!name) { msg.textContent = '要填姓名。'; msg.hidden = false; return; }
     if (!phone) { msg.textContent = '要填電話，活動後才聯絡得上。'; msg.hidden = false; return; }
     const now = new Date();
-    const stamp = now.toISOString().slice(0, 16).replace('T', ' ');
+    const stamp = now16(now);
     const data = {
       id: nextIdFrom('R{yyMMdd}{seq:3}', regRows, 'id'),
       created: stamp, status: '現場報名', event_id: e.id, event_title: e.title,
@@ -4464,7 +4489,7 @@ async function viewClaimReview() {
   methodPick.addEventListener('change', () => { noteInput.hidden = methodPick.value !== '其他'; });
   const datePick = el('input');
   datePick.type = 'date';
-  datePick.value = new Date().toISOString().slice(0, 10);
+  datePick.value = today10();
   datePick.style.cssText = 'font:inherit;font-size:13px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)';
   const payBtn = el('button', 'btn pri');
   payBtn.type = 'button';
@@ -5141,7 +5166,7 @@ async function viewForms() {
     return pick;
   };
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = today10();
 
   // 1. 支出證明單
   {
@@ -5988,7 +6013,7 @@ async function viewReceipts() {
     const newBox = el('div');
     newBox.hidden = true;
     const accounts = ((await loadFinance(['account'])).account || []).map((r) => r.data || {}).filter((a) => /^4/.test(String(a.code || '').trim())).sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    const date = el('input'); date.type = 'date'; date.style.cssText = style; date.value = new Date().toISOString().slice(0, 10);
+    const date = el('input'); date.type = 'date'; date.style.cssText = style; date.value = today10();
     const payer = el('input'); payer.style.cssText = style; payer.placeholder = '收據抬頭';
     const amount = el('input'); amount.type = 'number'; amount.min = '0'; amount.style.cssText = style;
     const code = el('select'); code.style.cssText = style;
@@ -6058,7 +6083,7 @@ async function viewReceipts() {
     d.body.replaceChildren();
     const f = (key) => voidObj.fields.find((x) => x.key === key) || {};
     const serial = el('input'); serial.style.cssText = style; serial.inputMode = 'numeric'; serial.placeholder = '例：143'; serial.value = preset || '';
-    const on = el('input'); on.type = 'date'; on.style.cssText = style; on.value = new Date().toISOString().slice(0, 10);
+    const on = el('input'); on.type = 'date'; on.style.cssText = style; on.value = today10();
     const reason = el('input'); reason.style.cssText = style; reason.placeholder = '例：金額寫錯、重複開立、付款人取消';
     const reissued = el('input'); reissued.style.cssText = style; reissued.inputMode = 'numeric'; reissued.placeholder = '有補開新收據才填';
     const stub = el('select'); stub.style.cssText = style;
