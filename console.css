@@ -297,6 +297,34 @@ tbody tr:hover td{background:var(--sub)}
   body.printing .print-target .sign-table td:first-child,body.printing .print-target .sign-table td:nth-child(2),body.printing .print-target .sign-table td:nth-child(4){text-align:center}
 }
 
+/* ── 清單每一列的小按鈕（課程活動的「產生問卷」「建檔」）── */
+.row-acts{white-space:nowrap}
+.row-acts .btn{padding:4px 9px;font-size:12px;margin-right:5px}
+
+/* ── 問卷 QR 桌卡：印出來擺簽到桌，或投影在螢幕上 ── */
+.qr-card{text-align:center;border:1px solid var(--line);border-radius:14px;padding:18px 16px 22px;margin:12px 0 4px;background:var(--panel)}
+.qr-card .qr-title{display:block;font-size:19px;margin:0 0 4px}
+.qr-card .qr-sub{display:block;font-size:12.5px;color:var(--muted)}
+.qr-card .qr-box{display:flex;justify-content:center;margin:14px 0 10px;min-height:120px}
+.qr-card .qr-box canvas,.qr-card .qr-box img{width:260px!important;height:260px!important}
+.qr-card .qr-call{display:block;font-size:22px;letter-spacing:2px;margin:6px 0 4px}
+@media print{
+  body.printing .print-target .qr-card{border:0;padding:0}
+  body.printing .print-target .qr-card .qr-title{font-size:26pt}
+  body.printing .print-target .qr-card .qr-call{font-size:30pt;letter-spacing:4px;margin:18pt 0 8pt}
+  body.printing .print-target .qr-card .qr-sub{font-size:14pt;color:#000}
+  body.printing .print-target .qr-card .qr-box canvas,body.printing .print-target .qr-card .qr-box img{width:9cm!important;height:9cm!important}
+}
+
+/* ── 建檔的八項檢查表 ── */
+.file-steps{display:grid;gap:6px;margin:10px 0 6px}
+.file-step{display:grid;grid-template-columns:18px 108px 1fr;gap:8px;align-items:baseline;font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--sub)}
+.file-step svg{width:15px;height:15px;color:var(--faint)}
+.file-step.on{background:var(--ok-soft);border-color:var(--ok)}
+.file-step.on svg{color:var(--ok)}
+.file-step span{color:var(--muted)}
+@media (max-width:720px){.file-step{grid-template-columns:18px 1fr}.file-step span{grid-column:1 / -1}}
+
 /* ── 電子簽到表：現場用平板或手機點名，字與按鈕都放大好點 ── */
 .attend-table table{font-size:15px}
 .attend-table th{font-size:13px}

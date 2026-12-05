@@ -590,6 +590,7 @@ async function viewObject(objectId) {
 
   // 狀態分頁：主要名單只留正常的，其餘狀態資料裡有什麼就開什麼分頁。
   // 哪些算主要名單寫在設定庫那個欄位的 options.main，不用改這裡的程式。
+  const rowActs = ROW_ACTIONS[objectId] || null; // 每一列的小按鈕（例如課程活動的「產生問卷」「建檔」）
   const statusField = obj.fields.filter((f) => f.key === 'status')[0];
   const mainList = (statusField && statusField.options && statusField.options.main) || [];
   // 幾個狀態要併成同一個分頁（例如「退出」併進「已停權」），寫在設定庫 status 欄的 options.groups
@@ -983,6 +984,17 @@ async function viewObject(objectId) {
         tr.append(pick);
       }
       cols.forEach((f, i) => tr.append(cellOf(r, f, i)));
+      if (rowActs) {
+        const act = el('td', 'row-acts');
+        rowActs.forEach((a) => {
+          const b = el('button', 'btn quiet');
+          b.type = 'button';
+          b.append(icon(a.icon), el('span', '', a.label));
+          b.addEventListener('click', (ev) => { ev.stopPropagation(); a.run(r); }); // 不要順便打開整筆資料
+          act.append(b);
+        });
+        tr.append(act);
+      }
       tr.style.cursor = 'pointer';
       tr.addEventListener('click', () => openDrawer(obj, r));
       body.append(tr);
@@ -995,7 +1007,7 @@ async function viewObject(objectId) {
     if (!shown.length) {
       const tr = el('tr');
       const td = el('td', 'empty', '沒有符合的資料');
-      td.colSpan = cols.length + (canPick ? 1 : 0);
+      td.colSpan = cols.length + (canPick ? 1 : 0) + (rowActs ? 1 : 0);
       tr.append(td);
       body.append(tr);
     }
@@ -1088,6 +1100,7 @@ async function viewObject(objectId) {
       th.append(grip);
       tr.append(th);
     });
+    if (rowActs) tr.append(el('th', '', '操作'));
     thead.append(tr);
     return thead;
   };
@@ -3940,6 +3953,242 @@ async function viewDuesRemind() {
   paint();
 }
 
+
+// ── 課程活動清單：每一列的「產生問卷」與「建檔」 ─────────
+// 設定庫沒辦法描述這種互動，所以寫在這裡；要讓別的項目也有每列按鈕，加進 ROW_ACTIONS 就好。
+const ROW_ACTIONS = {
+  event: [
+    { label: '產生問卷', icon: 'doc', run: (row) => surveyDrawer(row) },
+    { label: '建檔', icon: 'cube', run: (row) => eventFileDrawer(row) },
+  ],
+};
+
+let qrJsReady = null;
+function loadQrJs() {
+  if (qrJsReady) return qrJsReady;
+  qrJsReady = new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+    tag.onload = () => resolve(window.QRCode);
+    tag.onerror = () => reject(new Error('載不到 QR code 程式（可能是沒有網路），可以直接把下面的網址貼給大家'));
+    document.head.append(tag);
+  });
+  return qrJsReady;
+}
+
+// 滿意度問卷：畫 QR code、存成圖片、印桌卡、結算
+async function surveyDrawer(row) {
+  const d = ensureDrawer();
+  const data = row.data || {};
+  const title = String(data.title || row.title || '').trim();
+  d.title.replaceChildren(el('span', '', '滿意度問卷　' + title));
+  d.body.replaceChildren();
+  d.body.append(hint('課程都用同一份制式問卷，不用每場開新的。填答者不必填活動代號——結算時是用「填寫日期＝活動日期（前後各寬限一天）」抓回覆，因為只有活動當天才會有人填。想換問卷：全部課程換一份就改設定表的「滿意度問卷連結」，只有這一場不一樣就填這一場的「問卷連結」欄位。'));
+  const info = el('p', 'hint', '讀取中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'survey_info', id: data.id });
+  if (!r || !r.ok) { info.className = 'err'; info.textContent = '讀不到問卷設定：' + ((r && (r.message || r.error)) || '未知原因'); return; }
+  info.textContent = (r.standard ? '用制式的課程滿意度問卷' : '這一場用自己的問卷') + '　活動日期：' + (r.date || '未填');
+
+  // 現場用的桌卡（印出來擺在簽到桌，或投影在螢幕上）
+  const card = el('div', 'qr-card');
+  card.append(el('b', 'qr-title', title));
+  if (r.date) card.append(el('span', 'qr-sub', r.date + '　' + (data.place || '')));
+  const qrBox = el('div', 'qr-box');
+  card.append(qrBox);
+  card.append(el('b', 'qr-call', '掃我填滿意度問卷'));
+  card.append(el('span', 'qr-sub', '謝謝您的意見，我們會用在下一場課程'));
+  d.body.append(card);
+
+  const link = el('a', '', r.url);
+  link.href = r.url;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.style.cssText = 'display:block;font-size:12px;word-break:break-all;margin:8px 0 0;color:var(--accent)';
+  d.body.append(link);
+
+  let canvas = null;
+  try {
+    const QR = await loadQrJs();
+    qrBox.replaceChildren();
+    new QR(qrBox, { text: r.url, width: 260, height: 260, colorDark: '#3b2405', colorLight: '#ffffff', correctLevel: QR.CorrectLevel.M });
+    canvas = qrBox.querySelector('canvas');
+  } catch (err) {
+    qrBox.replaceChildren(el('p', 'err', String(err.message || err)));
+  }
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const saveBtn = el('button', 'btn pri');
+  saveBtn.type = 'button';
+  saveBtn.append(icon('doc'), el('span', '', '存成圖片'));
+  saveBtn.addEventListener('click', () => {
+    const png = canvas ? canvas.toDataURL('image/png') : (qrBox.querySelector('img') || {}).src;
+    if (!png) return alert('QR code 還沒畫好。');
+    const a = el('a');
+    a.href = png;
+    a.download = '問卷QR-' + (data.id || '') + '-' + title + '.png';
+    a.click();
+  });
+  const printBtn = el('button', 'btn quiet');
+  printBtn.type = 'button';
+  printBtn.append(icon('doc'), el('span', '', '列印桌卡'));
+  printBtn.addEventListener('click', () => printArea(card));
+  const openBtn = el('button', 'btn quiet');
+  openBtn.type = 'button';
+  openBtn.append(icon('link'), el('span', '', '開啟表單'));
+  openBtn.addEventListener('click', () => window.open(r.url, '_blank'));
+  const settleBtn = el('button', 'btn');
+  settleBtn.type = 'button';
+  settleBtn.append(icon('check'), el('span', '', '結算滿意度'));
+  bar.append(saveBtn, printBtn, openBtn, settleBtn);
+  d.body.append(bar);
+
+  const out = el('div');
+  out.style.marginTop = '12px';
+  d.body.append(out);
+  settleBtn.addEventListener('click', async () => {
+    settleBtn.disabled = true;
+    out.replaceChildren(el('p', 'hint', '結算中…'));
+    const got = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'survey_settle', id: data.id });
+    settleBtn.disabled = false;
+    if (!got || !got.ok) return out.replaceChildren(el('p', 'err', '沒有成功：' + ((got && (got.message || got.error)) || '未知原因')));
+    out.replaceChildren(el('p', 'hint', got.text));
+    if ((got.questions || []).length) {
+      out.append(finTable([
+        { label: '題目', get: (q) => q.title },
+        { label: '份數', get: (q) => String(q.count), right: true },
+        { label: '平均', get: (q) => String(q.avg), right: true },
+      ], got.questions, 'survey.q'));
+    }
+    if ((got.texts || []).length) {
+      const box = el('div');
+      box.style.cssText = 'margin-top:10px;font-size:13px;color:var(--muted);max-height:200px;overflow:auto';
+      got.texts.forEach((t) => box.append(el('p', '', '・' + t)));
+      out.append(el('p', 'hint', '文字回饋：'), box);
+    }
+  });
+}
+
+// 建檔：八件事收齊了沒，缺的就在這裡補，最後產生建檔文件
+async function eventFileDrawer(row) {
+  const d = ensureDrawer();
+  const data = row.data || {};
+  const title = String(data.title || row.title || '').trim();
+  d.title.replaceChildren(el('span', '', '建檔　' + title));
+  d.body.replaceChildren();
+  d.body.append(hint('一場辦完要收的八件事都在這裡。活動資訊、報名出席、問卷、收支、器材會自己帶進來；效益評估與檢討建議請在下面填。按「產生建檔文件」會在雲端硬碟「活動建檔／年份-活動名稱」裡放一份 Google 文件與 PDF。'));
+  const info = el('p', 'hint', '整理中…（要讀問卷、日記帳、器材，大概十秒）');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const ask = (tool, extra) => appsScript(Object.assign({ action: 'adminTool', token: sessionStorageToken(), tool: tool, id: data.id }, extra || {}));
+  const got = await ask('event_file');
+  if (!got || !got.ok) { info.className = 'err'; info.textContent = '讀不到建檔資料：' + ((got && (got.message || got.error)) || '未知原因'); return; }
+  info.textContent = got.text;
+
+  const list = el('div', 'file-steps');
+  (got.steps || []).forEach((s) => {
+    const item = el('div', 'file-step' + (s.ok ? ' on' : ''));
+    item.append(icon(s.ok ? 'check' : 'info'), el('b', '', s.label), el('span', '', s.note || ''));
+    list.append(item);
+  });
+  d.body.append(list);
+
+  const links = el('div');
+  links.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 4px;font-size:13px';
+  [[got.folderUrl, '活動資料夾'], [got.photosUrl, '照片資料夾'], [got.filesUrl, '附件資料夾'], [got.signSheetUrl, '簽到表'], [got.reportUrl, '上次的建檔文件']].forEach((pair) => {
+    if (!pair[0]) return;
+    const a = el('a', '', pair[1]);
+    a.href = pair[0];
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.style.color = 'var(--accent)';
+    links.append(a);
+  });
+  if (links.childNodes.length) d.body.append(links);
+
+  const style = 'font:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink);width:100%;min-height:70px';
+  const inputs = {};
+  const area = (key, label, help) => {
+    const wrap = el('div', 'fld');
+    const t = el('textarea');
+    t.style.cssText = style;
+    t.value = String((got.data || {})[key] || '');
+    wrap.append(el('label', '', label), t);
+    if (help) { const s = el('small', '', help); s.style.cssText = 'color:var(--muted);font-size:12px'; wrap.append(s); }
+    d.body.append(wrap);
+    inputs[key] = t;
+  };
+  area('具體成果', '效益評估（具體成果）', '例：11 位社區委員完成點交實務演練，現場收到 3 件後續諮詢。');
+  area('學員反映', '學員反映');
+  area('檢討事前', '檢討：事前');
+  area('檢討事中', '檢討：事中');
+  area('檢討事後', '檢討：事後');
+  area('下次建議', '下次建議');
+  area('支出補充', '收支補充', '日記帳以外要說明的（例如誰先代墊）');
+  area('器材補充', '器材補充');
+
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  d.body.append(msg);
+  const say = (good, text) => { msg.hidden = false; msg.className = good ? 'hint' : 'err'; msg.textContent = text; };
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const saveBtn = el('button', 'btn');
+  saveBtn.type = 'button';
+  saveBtn.append(icon('check'), el('span', '', '先存起來'));
+  const docBtn = el('button', 'btn pri');
+  docBtn.type = 'button';
+  docBtn.append(icon('doc'), el('span', '', '產生建檔文件'));
+  const closeBtn = el('button', 'btn quiet');
+  closeBtn.type = 'button';
+  closeBtn.textContent = '關閉';
+  closeBtn.addEventListener('click', () => d.hide());
+  bar.append(saveBtn, docBtn, closeBtn);
+  d.body.append(bar);
+
+  const fieldsNow = () => {
+    const out = {};
+    Object.keys(inputs).forEach((k) => (out[k] = inputs[k].value.trim()));
+    return out;
+  };
+  saveBtn.addEventListener('click', async () => {
+    saveBtn.disabled = true;
+    const r = await ask('event_file_save', { fields: fieldsNow() });
+    saveBtn.disabled = false;
+    if (!r || !r.ok) return say(false, '沒有存成功：' + ((r && (r.message || r.error)) || '未知原因'));
+    say(true, '存好了。' + r.text);
+  });
+  docBtn.addEventListener('click', async () => {
+    docBtn.disabled = true;
+    say(true, '存檔並產生文件中…');
+    const saved = await ask('event_file_save', { fields: fieldsNow() });
+    if (!saved || !saved.ok) { docBtn.disabled = false; return say(false, '沒有存成功：' + ((saved && (saved.message || saved.error)) || '未知原因')); }
+    const r = await ask('event_file_doc');
+    docBtn.disabled = false;
+    if (!r || !r.ok) return say(false, '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+    msg.hidden = false;
+    msg.className = 'hint';
+    msg.replaceChildren(el('span', '', r.text + '　'));
+    [[r.docUrl, '開文件'], [r.pdfUrl, '開 PDF'], [r.folderUrl, '開資料夾']].forEach((pair) => {
+      if (!pair[0]) return;
+      const a = el('a', '', pair[1]);
+      a.href = pair[0];
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.style.cssText = 'margin-right:10px;color:var(--accent)';
+      msg.append(a);
+    });
+  });
+}
 
 // ── 報名名單（含簽到表與電子簽到表）────────────────────
 // 一場活動一頁：上面用頁籤切活動（預設日期最近的那一場），下面所有狀態在同一張表。
