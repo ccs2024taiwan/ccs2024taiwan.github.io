@@ -53,8 +53,11 @@ const db = async (path, body) => {
 function printArea(node, title, subtitle) {
   if (!node) return window.print();
   const head = el('div', 'print-head');
-  head.append(el('b', '', title || ''));
-  if (subtitle) head.append(el('span', '', subtitle));
+  if (title && title.nodeType === 1) head.append(title); // 傳元素進來＝自己排版的抬頭
+  else {
+    head.append(el('b', '', title || ''));
+    if (subtitle) head.append(el('span', '', subtitle));
+  }
   node.prepend(head);
   node.classList.add('print-target');
   document.body.classList.add('printing');
@@ -67,6 +70,17 @@ function printArea(node, title, subtitle) {
   window.addEventListener('afterprint', done);
   window.print();
   setTimeout(done, 1000); // 有些瀏覽器不會丟 afterprint
+}
+
+// 協會抬頭：列印用（照「會員講座 報名簽到單」那份 Word 的版頭）
+function orgLetterhead(title) {
+  const box = el('div', 'letterhead');
+  const logo = el('img');
+  logo.src = 'assets/logo-horizontal.png';
+  logo.alt = '全國公寓大廈管理委員聯誼會';
+  box.append(logo);
+  if (title) box.append(el('b', 'sheet-title', title));
+  return box;
 }
 
 // 讀不到資料時給一句看得懂的話：是沒權限、憑證過期，還是連線問題
@@ -3858,7 +3872,7 @@ async function viewEventSheet() {
   const sheet = el('div', 'sheet');
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
-  sheet.append(hint('選一場活動就會列出簽到表，按「列印簽到表」只會印表格（不會印到管理台的畫面）。欄位是會員編號、姓名、電話、人數、備註、簽到；名單底下留 8 列空白給現場臨時加入的人手寫。取消的不列；待繳費的會在備註標「未繳」，現場收款後請到「報名名單」按確認收款。'));
+  sheet.append(hint('格式照「會員講座 報名簽到單」那份 Word：協會抬頭、標題「M/D 活動名稱　簽到表」、六欄（序號／會員編號／姓名／聯絡電話／備註／簽到），一張至少 16 列，名單不足的部分留白給現場加人手寫。帶朋友的人數與「未繳」會寫在備註。列印時記得在瀏覽器的列印視窗把「頁首及頁尾」取消勾選。'));
 
   const got = await loadFinance(['registration', 'event']);
   if (!got.registration) { showReadFail(sheet, '報名名單', ROWS_ERROR.registration); return; }
@@ -3898,8 +3912,9 @@ async function viewEventSheet() {
   printBtn.append(icon('doc'), el('span', '', '列印簽到表'));
   printBtn.addEventListener('click', () => {
     const e = byId[eventId] || {};
-    printArea(body, '全國公寓大廈管理委員聯誼會　' + (e.title || '') + '　簽到表',
-      (e.date || '') + (e.sessions && e.sessions.length ? '　' + e.sessions.map((x) => x.name + (x.time ? ' ' + x.time : '')).join('｜') : ''));
+    const d = String(e.date || '');
+    const md = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : d;
+    printArea(body, orgLetterhead((md ? md : '') + (e.title || '') + '　簽到表'));
   });
   const remindBtn = el('button', 'btn');
   remindBtn.type = 'button';
@@ -3925,8 +3940,9 @@ async function viewEventSheet() {
     out.textContent = r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因');
   });
 
-  // 名單下面要留幾列空白（現場加人用）
-  const BLANK_ROWS = 8;
+  // 一張簽到表至少幾列（照 Word 那份是 16 列）、名單比較長時後面再留幾列空白
+  const SHEET_ROWS = 16;
+  const BLANK_ROWS = 4;
 
   const paint = () => {
     const e = byId[eventId];
@@ -3948,9 +3964,9 @@ async function viewEventSheet() {
       body.append(el('p', 'hint', '這場活動還沒有人報名。'));
       return;
     }
-    const title = el('h2', '', e.title + '　簽到表');
+    const title = el('h2', 'no-print', e.title + '　簽到表');
     title.style.cssText = 'font-size:17px;margin:6px 0 2px';
-    const sub = el('p', 'hint', (e.date || '') + '　' + e.sessions.map((x) => x.name + (x.time ? '　' + x.time : '') + (x.place ? '　' + x.place : '')).join('｜'));
+    const sub = el('p', 'hint no-print', (e.date || '') + '　' + e.sessions.map((x) => x.name + (x.time ? '　' + x.time : '') + (x.place ? '　' + x.place : '')).join('｜'));
     body.append(title, sub);
 
     const groups = {};
@@ -3958,31 +3974,31 @@ async function viewEventSheet() {
     people.forEach((p) => { if (!groups[p.session]) { groups[p.session] = []; order.push(p.session); } groups[p.session].push(p); });
     order.forEach((name) => {
       const rows = groups[name];
-      const h = el('h3', '', name + '（' + rows.length + ' 筆、' + rows.reduce((t, p) => t + p.seats, 0) + ' 人）');
+      // 只有一個環節時，列印不用再寫一次環節名（抬頭已經有活動名稱了）
+      const h = el('h3', order.length > 1 ? '' : 'no-print', name + '（' + rows.length + ' 筆、' + rows.reduce((t, p) => t + p.seats, 0) + ' 人）');
       h.style.cssText = 'font-size:14.5px;margin:18px 0 6px';
       body.append(h);
-      // 名單底下留幾列空白，現場臨時來的人可以直接手寫
-      const blanks = [];
-      for (let i = 0; i < BLANK_ROWS; i++) blanks.push({ blank: true, seats: 0 });
-      const all = rows.concat(blanks);
+      // 欄位照「會員講座 報名簽到單」那份 Word：序號、會員編號、姓名、聯絡電話、備註、簽到。
+      // 名單不足 SHEET_ROWS 列就補空白到 SHEET_ROWS，超過就在後面再留 BLANK_ROWS 列（現場加人用）。
+      const want = Math.max(SHEET_ROWS, rows.length + BLANK_ROWS);
+      const all = rows.slice();
+      while (all.length < want) all.push({ blank: true });
       all.forEach((p, i) => (p.seq = i + 1));
       const table = finTable([
-        { label: '序', right: 1, get: (p) => String(p.seq) },
+        { label: '序號', right: 1, get: (p) => String(p.seq) },
         { label: '會員編號', get: (p) => (p.blank ? '' : p.memberId) },
         { label: '姓名', get: (p) => (p.blank ? '' : p.name) },
-        { label: '電話', get: (p) => (p.blank ? '' : p.phone) },
-        { label: '人數', right: 1, get: (p) => (p.blank ? '' : String(p.seats)) },
-        { label: '備註', get: (p) => (p.blank ? '' : [p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　')) },
+        { label: '聯絡電話', get: (p) => (p.blank ? '' : p.phone) },
+        { label: '備註', get: (p) => (p.blank ? '' : [p.seats > 1 ? p.seats + ' 人' : '', p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　')) },
         { label: '簽到', get: () => '' },
       ], all, 'event.sheet');
-      // 空白列與簽到欄要留得下字
+      table.classList.add('sign-table');
       Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
         if (all[i] && all[i].blank) tr.classList.add('blank-row');
-        tr.style.height = '34px';
       });
       const heads = Array.from(table.querySelectorAll('thead th'));
-      if (heads[0] && !heads[0].style.width) heads[0].style.width = '42px';
-      if (heads[6] && !heads[6].style.width) heads[6].style.width = '140px';
+      const widths = ['52px', '110px', '', '130px', '150px', '150px'];
+      heads.forEach((th, i) => { if (widths[i] && !th.style.width) th.style.width = widths[i]; });
       body.append(table);
     });
   };

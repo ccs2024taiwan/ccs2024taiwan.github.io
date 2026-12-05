@@ -285,3 +285,14 @@ tbody tr:hover td{background:var(--sub)}
 /* 簽到表的空白列：畫面上淡一點，列印時就是空格 */
 .blank-row td{height:34px}
 @media print{body.printing .print-target .blank-row td{height:30px}}
+
+/* 列印用的協會抬頭（照公文紙：Logo 置中、下面是這張表的標題）*/
+.letterhead{text-align:center}
+.letterhead img{width:300px;max-width:70%;height:auto}
+.letterhead .sheet-title{display:block;margin:10px 0 2px;font-size:18px;font-weight:700;letter-spacing:1px}
+@media print{
+  body.printing .print-target .letterhead img{width:280px}
+  body.printing .print-target .sign-table td{height:30px}
+  body.printing .print-target .sign-table th{text-align:center}
+  body.printing .print-target .sign-table td:first-child,body.printing .print-target .sign-table td:nth-child(2),body.printing .print-target .sign-table td:nth-child(4){text-align:center}
+}
