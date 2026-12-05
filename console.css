@@ -297,6 +297,20 @@ tbody tr:hover td{background:var(--sub)}
   body.printing .print-target .sign-table td:first-child,body.printing .print-target .sign-table td:nth-child(2),body.printing .print-target .sign-table td:nth-child(4){text-align:center}
 }
 
+/* ── 電子簽到表：現場用平板或手機點名，字與按鈕都放大好點 ── */
+.attend-table table{font-size:15px}
+.attend-table th{font-size:13px}
+.attend-table td{padding:8px 10px;vertical-align:middle}
+.attend-table td .btn{padding:10px 14px;font-size:14.5px;min-width:112px;justify-content:center}
+.attend-table td.here{background:var(--ok-soft)}
+@media (max-width:720px){
+  .attend-table table{font-size:14.5px}
+  .attend-table td,.attend-table th{padding:7px 8px}
+  .attend-table td .btn{min-width:88px;padding:11px 10px}
+  .attend-table th:nth-child(3),.attend-table td:nth-child(3),
+  .attend-table th:nth-child(6),.attend-table td:nth-child(6){display:none}
+}
+
 /* ── 簽到表：照「會員講座 報名簽到單」那份 Word ──
    A4、邊界 1.27cm（720 twips）；表格總寬 10569 dxa，六欄 724/2370/1700/1921/1475/2379；
    列高 720 twips≒1.27cm；華康中圓體，表頭 14pt、內容 15pt、標題 24pt。*/

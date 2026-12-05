@@ -295,7 +295,8 @@ function go(key) {
   if (key === 'pay_in') return viewLedgerEntry('in');
   if (key === 'pay_out') return viewLedgerEntry('out');
   if (key === 'dues_remind') return viewDuesRemind();
-  if (key === 'event_sheet') return viewEventSheet();
+  if (key === 'signups') return viewSignups();
+  if (key === 'event_sheet') return viewSignups(); // 舊的「簽到表」頁面併進報名名單了
   if (key === 'claim_review') return viewClaimReview();
   if (key === 'recon_report') return viewReconReport();
   if (key === 'receipts') return viewReceipts();
@@ -3937,174 +3938,456 @@ async function viewDuesRemind() {
 }
 
 
-// ── 課程簽到表 ──────────────────────────────────────────
-// 一場活動一張簽到表，分環節列出報名的人（含待繳費的，現場收款也要簽到）
-async function viewEventSheet() {
-  $('crumb').textContent = '課程活動 › 簽到表';
+// ── 報名名單（含簽到表與電子簽到表）────────────────────
+// 一場活動一頁：上面用頁籤切活動（預設日期最近的那一場），下面所有狀態在同一張表。
+// 按「產生簽到表」會出現照 Word 樣本排好的紙本簽到表；按「電子簽到表」可以在畫面上勾出席、現場報名。
+
+// 報名資料與活動資料湊成「一場活動 = 一個頁籤」
+function eventIndex(events, regs) {
+  const byId = {};
+  const touch = (id, title) => {
+    if (!id) return null;
+    if (!byId[id]) byId[id] = { id: id, title: title || id, date: '', kind: '', status: '', sessions: [] };
+    if (title && (!byId[id].title || byId[id].title === id)) byId[id].title = title;
+    return byId[id];
+  };
+  (events || []).forEach((e) => {
+    const b = touch(String(e.id || '').trim(), String(e.title || '').trim());
+    if (!b) return;
+    const d = String(e.date || '').slice(0, 10);
+    if (d && (!b.date || d < b.date)) b.date = d;
+    if (e.kind && !b.kind) b.kind = String(e.kind).trim();
+    if (e.status && !b.status) b.status = String(e.status).trim();
+    b.sessions.push({ name: String(e.session || '').trim() || b.title, time: String(e.time || '').trim(), place: String(e.place || '').trim(),
+      speaker: String(e.speaker || '').trim(), date: d, seats: Number(e.seats) || 0 });
+  });
+  (regs || []).forEach((r) => touch(String(r.event_id || '').trim(), String(r.event_title || '').trim()));
+  return byId;
+}
+
+// 日期離今天最近的那一場（沒有日期的排最後）
+function nearestEvent(list) {
+  const today = new Date().toISOString().slice(0, 10);
+  const gap = (e) => {
+    if (!e.date) return 1e9;
+    return Math.abs((new Date(e.date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+  };
+  let best = list[0];
+  list.forEach((e) => { if (gap(e) < gap(best)) best = e; });
+  return best;
+}
+
+// 一張簽到表 16 列（跟 Word 樣本一樣，剛好一頁）
+const SHEET_ROWS = 16;
+
+// 每一張簽到表的抬頭：協會 Logo、「M/D 活動名稱　簽到表」、時間／地點／講師
+function signHeader(e, session, sessionName, page, pages) {
+  const box = el('div', 'sign-head');
+  const logo = el('img');
+  logo.src = 'assets/logo-horizontal.png';
+  logo.alt = '全國公寓大廈管理委員聯誼會';
+  box.append(logo);
+  const d = String(e.date || '');
+  const md = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : d;
+  // 活動名稱很長時標題自動縮一級，才不會折成兩行
+  const titleText = md + (e.title || '') + '　簽到表' + (sessionName ? '（' + sessionName + '）' : '') +
+    (pages > 1 ? '　第 ' + (page + 1) + '／' + pages + ' 頁' : '');
+  box.append(el('b', 'sign-title' + (titleText.length > 22 ? ' long' : ''), titleText));
+  const bits = [session.time ? '時間：' + session.time : '', session.place ? '地點：' + session.place : '', session.speaker ? '講師：' + session.speaker : ''].filter(Boolean);
+  if (bits.length) box.append(el('span', 'sign-meta', bits.join('　')));
+  return box;
+}
+
+// 紙本簽到表：一張 16 列，超過就自動分頁，每頁都有抬頭與空白格
+function signSheets(e, people, box) {
+  const session = (e.sessions || [])[0] || {};
+  const pages = Math.max(1, Math.ceil(people.length / SHEET_ROWS));
+  for (let page = 0; page < pages; page++) {
+    const sheetBox = el('div', 'sign-sheet');
+    if (page) sheetBox.classList.add('page-break');
+    sheetBox.append(signHeader(e, session, '', page, pages));
+    const all = people.slice(page * SHEET_ROWS, (page + 1) * SHEET_ROWS);
+    while (all.length < SHEET_ROWS) all.push({ blank: true });
+    all.forEach((p, i) => (p.seq = page * SHEET_ROWS + i + 1));
+    const table = finTable([
+      { label: '序號', get: (p) => String(p.seq) },
+      { label: '會員編號', get: (p) => (p.blank ? '' : p.memberId) },
+      { label: '姓名', get: (p) => (p.blank ? '' : p.name) },
+      { label: '聯絡電話', get: (p) => (p.blank ? '' : p.phone) },
+      { label: '備註', get: (p) => (p.blank ? '' : signNote(p)) },
+      { label: '簽到', get: () => '' },
+    ], all, 'event.sheet');
+    table.classList.add('sign-table');
+    // 欄寬照 Word：724 / 2370 / 1700 / 1921 / 1475 / 2379（總寬 10569）
+    const cols = el('colgroup');
+    [724, 2370, 1700, 1921, 1475, 2379].forEach((w) => {
+      const c = el('col');
+      c.style.width = ((w / 10569) * 100).toFixed(2) + '%';
+      cols.append(c);
+    });
+    table.prepend(cols);
+    Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
+      if (all[i] && all[i].blank) tr.classList.add('blank-row');
+    });
+    sheetBox.append(table);
+    box.append(sheetBox);
+  }
+}
+const signNote = (p) => [p.seats > 1 ? p.seats + ' 人' : '', p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　');
+
+// 一筆報名資料整理成畫面上要用的樣子
+function signPerson(r, fallbackTitle) {
+  const status = String(r.status || '').trim();
+  return {
+    rowId: r.__rowId || '', id: String(r.id || '').trim(),
+    name: String(r.name || '').trim(), kind: String(r.kind || '').trim(), memberId: String(r.member_id || '').trim(),
+    phone: String(r.phone || '').trim(), email: String(r.email || '').trim(), note: String(r.note || '').trim(),
+    community: String(r.community || '').trim(), news: String(r.news || '').trim(),
+    session: String(r.session || '').trim() || fallbackTitle,
+    seats: Number(r.seats) || 1, fee: Number(r.fee) || 0, friends: Number(r.friends) || 0,
+    created: String(r.created || ''), last5: String(r.last5 || '').trim(),
+    attend: String(r.attend || '').trim(), onsite: String(r.onsite || '').trim() === '是',
+    status: status, ok: status === '報名成功' || status === '現場報名',
+  };
+}
+
+async function viewSignups() {
+  $('crumb').textContent = '課程活動 › 報名名單';
   const main = $('main');
   main.replaceChildren();
   const head = el('div', 'head');
   const box = el('div');
   const info = el('p', '', '讀取中…');
-  box.append(el('h1', 'page', '簽到表'), info);
+  box.append(el('h1', 'page', '報名名單'), info);
   head.append(box, el('span', 'sp'));
   main.append(head);
   const sheet = el('div', 'sheet');
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
-  sheet.append(hint('格式照「會員講座 報名簽到單」那份 Word：協會抬頭、「M/D 活動名稱　簽到表」、下面一行時間／地點／講師，六欄（序號／會員編號／姓名／聯絡電話／備註／簽到），一張 16 列剛好一頁；超過 16 人自動分頁，每頁都有抬頭。帶朋友的人數與「未繳」寫在備註。列印視窗請把「頁首及頁尾」取消勾選。'));
+  sheet.append(hint('一場活動一個頁籤，預設打開日期最近的那一場。待繳費、報名成功、候補、取消都在同一張表裡，看得到誰還沒繳。「產生簽到表」是紙本（照「會員講座 報名簽到單」那份 Word 排版，一頁 16 格，列印視窗請取消勾選「頁首及頁尾」）；「電子簽到表」是現場用平板或手機點名、也可以讓來賓自己登記。'));
 
   const got = await loadFinance(['registration', 'event']);
   if (!got.registration) { showReadFail(sheet, '報名名單', ROWS_ERROR.registration); return; }
-  const regs = got.registration.map((r) => r.data || {});
+  const regRows = got.registration;
+  const regs = regRows.map((r) => Object.assign({ __rowId: r.id }, r.data || {}));
   const events = (got.event || []).map((r) => r.data || {});
-
-  // 活動清單：以課程活動表為主，報名資料裡有但活動表沒有的也補進來
-  const byId = {};
-  const touch = (id, title) => {
-    if (!id) return null;
-    if (!byId[id]) byId[id] = { id: id, title: title || id, date: '', sessions: [] };
-    if (title && (!byId[id].title || byId[id].title === id)) byId[id].title = title;
-    return byId[id];
-  };
-  events.forEach((e) => {
-    const b = touch(String(e.id || '').trim(), String(e.title || '').trim());
-    if (!b) return;
-    const d = String(e.date || '').slice(0, 10);
-    if (d && (!b.date || d < b.date)) b.date = d;
-    b.sessions.push({ name: String(e.session || '').trim() || b.title, time: String(e.time || '').trim(), place: String(e.place || '').trim(),
-      speaker: String(e.speaker || '').trim(), date: d, seats: Number(e.seats) || 0 });
-  });
-  regs.forEach((r) => touch(String(r.event_id || '').trim(), String(r.event_title || '').trim()));
+  const byId = eventIndex(events, regs);
   const list = Object.keys(byId).map((k) => byId[k]).sort((a, b) => String(b.date || b.id).localeCompare(String(a.date || a.id)));
-  if (!list.length) { info.textContent = '還沒有活動'; return; }
-  let eventId = list[0].id;
+  if (!list.length) { info.textContent = '還沒有活動'; sheet.append(el('p', 'hint', '請先到「課程活動清單」建立一場活動。')); return; }
+  let eventId = nearestEvent(list).id;
+  let mode = 'list'; // list｜attend｜sheet
+  const regObj = (META.objects || []).find((o) => o.id === 'registration') || { fields: [] };
+  const mayEdit = canEdit(regObj);
 
+  // 頁籤：一場活動一個
+  const tabBar = el('div', 'tabs');
+  tabBar.style.cssText = 'margin:4px 0 12px';
   const bar = el('div');
   bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px';
-  const pickLabel = el('span', '', '活動：');
-  pickLabel.style.cssText = 'font-size:12.5px;color:var(--muted)';
-  const pick = el('select');
-  pick.style.cssText = 'font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink);max-width:420px';
-  list.forEach((e) => { const o = el('option', '', (e.date ? e.date + '　' : '') + e.title + '（' + e.id + '）'); o.value = e.id; pick.append(o); });
-  bar.append(pickLabel, pick);
-  const printBtn = el('button', 'btn quiet');
-  printBtn.type = 'button';
-  printBtn.append(icon('doc'), el('span', '', '列印簽到表'));
-  printBtn.addEventListener('click', () => printArea(body));
-  const remindBtn = el('button', 'btn');
-  remindBtn.type = 'button';
-  remindBtn.append(icon('doc'), el('span', '', '寄行前提醒'));
-  bar.append(printBtn, remindBtn);
-  sheet.append(bar);
   const out = el('p', 'hint');
   out.hidden = true;
-  sheet.append(out);
   const body = el('div');
-  sheet.append(body);
+  sheet.append(tabBar, bar, out, body);
 
-  remindBtn.addEventListener('click', async () => {
-    const e = byId[eventId];
-    const ok = (byId[eventId].people || []).filter((p) => p.ok && p.email).length;
-    if (!ok) return alert('這場沒有報名成功又有 Email 的人，請用 LINE 通知。');
-    if (!window.confirm('要寄行前提醒給「' + e.title + '」報名成功的 ' + ok + ' 位嗎？（同一個人只會收到一封）')) return;
-    remindBtn.disabled = true;
-    const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'event_remind', id: eventId });
-    remindBtn.disabled = false;
+  const say = (good, text) => {
     out.hidden = false;
-    out.className = r && r.ok ? 'hint' : 'err';
-    out.textContent = r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因');
-  });
+    out.className = good ? 'hint' : 'err';
+    out.textContent = text;
+  };
+  const peopleOf = (id) => regs.filter((r) => String(r.event_id || '').trim() === id)
+    .map((r) => signPerson(r, byId[id] ? byId[id].title : ''))
+    .sort((a, b) => String(a.created).localeCompare(String(b.created)));
 
-  // 一張簽到表 16 列（跟 Word 樣本一樣，剛好一頁）
-  const SHEET_ROWS = 16;
+  const paintTabs = () => {
+    tabBar.replaceChildren();
+    list.forEach((e) => {
+      const n = regs.filter((r) => String(r.event_id || '').trim() === e.id && String(r.status || '').trim() !== '取消').length;
+      const md = /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? Number(e.date.slice(5, 7)) + '/' + Number(e.date.slice(8, 10)) : '日期未定';
+      const b = el('button', 'tab' + (e.id === eventId ? ' on' : ''));
+      b.type = 'button';
+      b.append(el('span', '', md + '　' + e.title), el('span', 'c', String(n)));
+      b.addEventListener('click', () => { eventId = e.id; mode = 'list'; out.hidden = true; paintTabs(); paint(); });
+      tabBar.append(b);
+    });
+  };
 
-  // 每一張簽到表的抬頭：協會 Logo、「M/D 活動名稱　簽到表」、時間／地點／講師
-  const signHeader = (e, session, sessionName, page, pages) => {
-    const box = el('div', 'sign-head');
-    const logo = el('img');
-    logo.src = 'assets/logo-horizontal.png';
-    logo.alt = '全國公寓大廈管理委員聯誼會';
-    box.append(logo);
-    const d = String(e.date || '');
-    const md = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : d;
-    // 活動名稱很長時標題自動縮一級，才不會折成兩行
-    const titleText = md + (e.title || '') + '　簽到表' + (sessionName ? '（' + sessionName + '）' : '') +
-      (pages > 1 ? '　第 ' + (page + 1) + '／' + pages + ' 頁' : '');
-    box.append(el('b', 'sign-title' + (titleText.length > 22 ? ' long' : ''), titleText));
-    const bits = [session.time ? '時間：' + session.time : '', session.place ? '地點：' + session.place : '', session.speaker ? '講師：' + session.speaker : ''].filter(Boolean);
-    if (bits.length) box.append(el('span', 'sign-meta', bits.join('　')));
-    return box;
+  const paintBar = () => {
+    const e = byId[eventId];
+    bar.replaceChildren();
+    const sheetBtn = el('button', 'btn' + (mode === 'sheet' ? ' pri' : ' quiet'));
+    sheetBtn.type = 'button';
+    sheetBtn.append(icon('doc'), el('span', '', '產生簽到表'));
+    sheetBtn.addEventListener('click', () => { mode = mode === 'sheet' ? 'list' : 'sheet'; out.hidden = true; paintBar(); paint(); });
+    const attendBtn = el('button', 'btn' + (mode === 'attend' ? ' pri' : ''));
+    attendBtn.type = 'button';
+    attendBtn.append(icon('check'), el('span', '', '電子簽到表'));
+    attendBtn.addEventListener('click', () => { mode = mode === 'attend' ? 'list' : 'attend'; out.hidden = true; paintBar(); paint(); });
+    const remindBtn = el('button', 'btn quiet');
+    remindBtn.type = 'button';
+    remindBtn.append(icon('out'), el('span', '', '寄行前提醒'));
+    remindBtn.addEventListener('click', async () => {
+      const can = peopleOf(eventId).filter((p) => p.ok && p.email).length;
+      if (!can) return alert('這場沒有報名成功又有 Email 的人，請用 LINE 通知。');
+      if (!window.confirm('要寄行前提醒給「' + e.title + '」報名成功的 ' + can + ' 位嗎？（同一個人只會收到一封）')) return;
+      remindBtn.disabled = true;
+      const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'event_remind', id: eventId });
+      remindBtn.disabled = false;
+      say(Boolean(r && r.ok), r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+    });
+    bar.append(sheetBtn, attendBtn, remindBtn);
+    if (mode === 'sheet') {
+      const printBtn = el('button', 'btn pri');
+      printBtn.type = 'button';
+      printBtn.append(icon('doc'), el('span', '', '列印'));
+      printBtn.addEventListener('click', () => printArea(body));
+      bar.append(printBtn);
+    }
+    if (mode === 'attend' && mayEdit) {
+      const walkBtn = el('button', 'btn');
+      walkBtn.type = 'button';
+      walkBtn.append(icon('user'), el('span', '', '現場報名登記'));
+      walkBtn.addEventListener('click', () => walkInForm(byId[eventId], regRows, () => reload()));
+      bar.append(walkBtn);
+    }
+  };
+
+  const reload = async () => {
+    dropRowsCache('registration');
+    const keep = { eventId: eventId, mode: mode };
+    await viewSignups();
+    // 重畫之後回到原來那一場與原來的模式
+    if (window.__signupBack) window.__signupBack(keep);
+  };
+
+  // 畫面上勾出席：點一下就存回資料庫（一次一筆，現場網路不好也不會整批卡住）
+  const toggleAttend = async (p, cell, btn) => {
+    if (!mayEdit) return;
+    const now = p.attend === '出席' ? '' : '出席';
+    btn.disabled = true;
+    const patch = { attend: now, attend_at: now ? new Date().toISOString().slice(0, 16).replace('T', ' ') : '' };
+    const r = await db('save', { object: 'registration', id: p.rowId, data: patch });
+    btn.disabled = false;
+    if (!r.ok) return say(false, p.name + ' 存不進去：' + (r.message || r.error));
+    p.attend = now;
+    const src = regs.filter((x) => x.__rowId === p.rowId)[0];
+    if (src) { src.attend = now; src.attend_at = patch.attend_at; }
+    dropRowsCache('registration');
+    paintAttendCell(p, cell, btn);
+    paintAttendCount();
+  };
+  const paintAttendCell = (p, cell, btn) => {
+    btn.replaceChildren(icon(p.attend === '出席' ? 'check' : 'rows'), el('span', '', p.attend === '出席' ? '已到' : '點一下報到'));
+    btn.className = 'btn' + (p.attend === '出席' ? ' pri' : ' quiet');
+    cell.className = p.attend === '出席' ? 'here' : '';
+  };
+  let countNode = null;
+  const paintAttendCount = () => {
+    if (!countNode) return;
+    const people = peopleOf(eventId).filter((p) => p.status !== '取消');
+    const here = people.filter((p) => p.attend === '出席');
+    countNode.textContent = '已到 ' + here.length + ' 位（' + here.reduce((t, p) => t + p.seats, 0) + ' 人）／報名 ' + people.length + ' 位（' +
+      people.reduce((t, p) => t + p.seats, 0) + ' 人）';
   };
 
   const paint = () => {
     const e = byId[eventId];
     body.replaceChildren();
-    const people = regs.filter((r) => String(r.event_id || '').trim() === eventId && String(r.status || '').trim() !== '取消')
-      .map((r) => ({
-        name: String(r.name || '').trim(), kind: String(r.kind || '').trim(), memberId: String(r.member_id || '').trim(),
-        phone: String(r.phone || '').trim(), note: String(r.note || '').trim(),
-        session: String(r.session || '').trim() || e.title, seats: Number(r.seats) || 1, fee: Number(r.fee) || 0,
-        status: String(r.status || '').trim(), email: String(r.email || '').trim(), id: String(r.id || '').trim(),
-        ok: String(r.status || '').trim() === '報名成功',
-      }));
-    e.people = people;
-    const seats = people.reduce((t, p) => t + p.seats, 0);
-    const unpaid = people.filter((p) => !p.ok && p.fee);
-    info.textContent = e.title + '　' + (e.date || '日期未定') + '　報名 ' + people.length + ' 筆、合計 ' + seats + ' 人' +
+    const all = peopleOf(eventId);
+    const live = all.filter((p) => p.status !== '取消');
+    const seats = live.reduce((t, p) => t + p.seats, 0);
+    const unpaid = live.filter((p) => !p.ok && p.fee);
+    const session = (e.sessions || [])[0] || {};
+    info.textContent = (e.kind ? e.kind + '　' : '') + e.title + '　' + (e.date || '日期未定') +
+      (session.time ? '　' + session.time : '') + (session.place ? '　' + session.place : '') +
+      '　報名 ' + live.length + ' 筆、合計 ' + seats + ' 人' +
       (unpaid.length ? '　待繳費 ' + unpaid.length + ' 筆（' + nt(unpaid.reduce((t, p) => t + p.fee, 0)) + ' 元）' : '');
-    if (!people.length) {
-      body.append(el('p', 'hint', '這場活動還沒有人報名。'));
+    if (!all.length) {
+      body.append(el('p', 'hint', '這場活動還沒有人報名。' + (mode === 'attend' ? '現場來的人可以按上面的「現場報名登記」。' : '')));
+      if (mode === 'attend' && mayEdit) return;
       return;
     }
-    const title = el('h2', 'no-print', e.title + '　簽到表');
-    title.style.cssText = 'font-size:17px;margin:6px 0 2px';
-    const sub = el('p', 'hint no-print', (e.date || '') + '　' + e.sessions.map((x) => x.name + (x.time ? '　' + x.time : '') + (x.place ? '　' + x.place : '')).join('｜'));
-    body.append(title, sub);
 
-    const groups = {};
-    const order = [];
-    people.forEach((p) => { if (!groups[p.session]) { groups[p.session] = []; order.push(p.session); } groups[p.session].push(p); });
-    // 一個環節一張表；一張 16 列（跟 Word 樣本一樣剛好一頁），超過就自動分頁，每頁都有抬頭
-    order.forEach((name, gi) => {
-      const rows = groups[name];
-      const session = (e.sessions || []).filter((x) => x.name === name)[0] || {};
-      const pages = Math.max(1, Math.ceil(rows.length / SHEET_ROWS));
-      for (let page = 0; page < pages; page++) {
-        const sheetBox = el('div', 'sign-sheet');
-        if (gi || page) sheetBox.classList.add('page-break');
-        sheetBox.append(signHeader(e, session, order.length > 1 ? name : '', page, pages));
-        const slice = rows.slice(page * SHEET_ROWS, (page + 1) * SHEET_ROWS);
-        const all = slice.slice();
-        while (all.length < SHEET_ROWS) all.push({ blank: true });
-        all.forEach((p, i) => (p.seq = page * SHEET_ROWS + i + 1));
-        const table = finTable([
-          { label: '序號', get: (p) => String(p.seq) },
-          { label: '會員編號', get: (p) => (p.blank ? '' : p.memberId) },
-          { label: '姓名', get: (p) => (p.blank ? '' : p.name) },
-          { label: '聯絡電話', get: (p) => (p.blank ? '' : p.phone) },
-          { label: '備註', get: (p) => (p.blank ? '' : [p.seats > 1 ? p.seats + ' 人' : '', p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　')) },
-          { label: '簽到', get: () => '' },
-        ], all, 'event.sheet');
-        table.classList.add('sign-table');
-        // 欄寬照 Word：724 / 2370 / 1700 / 1921 / 1475 / 2379（總寬 10569）
-        const cols = el('colgroup');
-        [724, 2370, 1700, 1921, 1475, 2379].forEach((w) => {
-          const c = el('col');
-          c.style.width = ((w / 10569) * 100).toFixed(2) + '%';
-          cols.append(c);
-        });
-        table.prepend(cols);
-        Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
-          if (all[i] && all[i].blank) tr.classList.add('blank-row');
-        });
-        sheetBox.append(table);
-        body.append(sheetBox);
-      }
+    if (mode === 'sheet') {
+      const tip = hint('下面是紙本簽到表的樣子（一頁 16 格，名單以下留空白給現場加人）。按上面的「列印」就只印這張。');
+      tip.classList.add('no-print');
+      body.append(tip);
+      signSheets(e, live.slice(), body);
+      return;
+    }
+
+    if (mode === 'attend') {
+      const top = el('div');
+      top.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;margin:2px 0 10px';
+      countNode = el('b', '', '');
+      countNode.style.fontSize = '15px';
+      top.append(countNode);
+      body.append(top);
+      paintAttendCount();
+      const tw = el('div', 'tw attend-table');
+      const t = el('table');
+      const thead = el('thead');
+      const hr = el('tr');
+      ['報到', '姓名', '身分／社區', '人數', '狀態', '備註'].forEach((x) => hr.append(el('th', '', x)));
+      thead.append(hr);
+      const tb = el('tbody');
+      live.forEach((p) => {
+        const tr = el('tr');
+        const cell = el('td');
+        const btn = el('button', 'btn quiet');
+        btn.type = 'button';
+        btn.addEventListener('click', () => toggleAttend(p, cell, btn));
+        paintAttendCell(p, cell, btn);
+        cell.append(btn);
+        tr.append(cell);
+        tr.append(el('td', '', p.name + (p.memberId ? '（' + p.memberId + '）' : '')));
+        tr.append(el('td', '', [p.kind, p.community].filter(Boolean).join('　')));
+        tr.append(el('td', '', String(p.seats)));
+        tr.append(el('td', '', p.status + (p.fee && !p.ok ? '　未繳 ' + nt(p.fee) : '')));
+        tr.append(el('td', '', p.note));
+        tb.append(tr);
+      });
+      t.append(thead, tb);
+      tw.append(t);
+      body.append(tw);
+      if (!mayEdit) body.append(el('p', 'hint', '你的身分只能看，不能改出席。'));
+      return;
+    }
+
+    // 預設：所有狀態同一張表
+    const cols = [
+      { label: '狀態', get: (p) => p.status },
+      { label: '姓名', get: (p) => p.name + (p.onsite ? '（現場）' : '') },
+      { label: '身分', get: (p) => p.kind },
+      { label: '會員編號', get: (p) => p.memberId },
+      { label: '手機', get: (p) => p.phone },
+      { label: '人數', get: (p) => String(p.seats), right: true },
+      { label: '應繳', get: (p) => (p.fee ? nt(p.fee) : ''), right: true },
+      { label: '出席', get: (p) => p.attend },
+      { label: '備註', get: (p) => [p.note, p.last5 ? '後五碼 ' + p.last5 : '', p.community].filter(Boolean).join('　') },
+      { label: '報名時間', get: (p) => fmtDate(p.created) },
+    ];
+    const table = finTable(cols, all, 'event.signups');
+    Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
+      const p = all[i];
+      if (!p) return;
+      if (p.status === '取消') tr.style.opacity = '.5';
+      tr.style.cursor = 'pointer';
+      tr.addEventListener('click', () => openById('registration', p.rowId));
     });
+    body.append(table);
+    body.append(el('p', 'hint', '點任一列可以打開那筆報名資料（改狀態、確認繳費）。'));
   };
-  pick.addEventListener('change', () => { eventId = pick.value; out.hidden = true; paint(); });
+
+  // 讓重畫之後能回到原來那一場
+  window.__signupBack = (keep) => {
+    window.__signupBack = null;
+    if (!keep) return;
+    if (byId[keep.eventId]) eventId = keep.eventId;
+    mode = keep.mode || 'list';
+    paintTabs();
+    paintBar();
+    paint();
+  };
+
+  paintTabs();
+  paintBar();
   paint();
+}
+
+// 現場報名登記：可以交給來賓自己填（填完按送出，表單會清空等下一位）
+function walkInForm(e, regRows, done) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '現場報名登記'));
+  d.body.replaceChildren();
+  d.body.append(hint('「' + e.title + '」現場來的朋友填這張就好。填完按送出會直接算成已報到，表單會清空等下一位，可以把平板交給來賓自己填。'));
+
+  const style = 'font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink);width:100%';
+  const field = (label, node, help) => {
+    const wrap = el('div', 'fld');
+    wrap.append(el('label', '', label), node);
+    if (help) { const t = el('small', '', help); t.style.cssText = 'color:var(--muted);font-size:12px'; wrap.append(t); }
+    d.body.append(wrap);
+    return node;
+  };
+  const text = (label, help, type) => {
+    const i = el('input');
+    i.type = type || 'text';
+    i.style.cssText = style;
+    return field(label, i, help);
+  };
+  const nameInput = text('姓名');
+  const phoneInput = text('電話', '手機或市話', 'tel');
+  const emailInput = text('Email', '沒有就留白', 'email');
+  const communityInput = text('居住社區', '例：台中市西屯區○○大廈');
+  const seatsInput = el('input');
+  seatsInput.type = 'number';
+  seatsInput.min = '1';
+  seatsInput.value = '1';
+  seatsInput.style.cssText = style;
+  field('人數（含自己）', seatsInput);
+  const newsWrap = el('label', 'check');
+  newsWrap.style.cssText = 'display:flex;gap:10px;align-items:center;font-size:15px;margin:10px 0 2px';
+  const newsInput = el('input');
+  newsInput.type = 'checkbox';
+  newsInput.checked = true;
+  newsWrap.append(newsInput, el('span', '', '願意收到聯誼會的活動資訊'));
+  d.body.append(newsWrap);
+  const noteInput = text('備註', '例：由○○○邀請、現場繳費 500 元');
+
+  const msg = el('p', 'err');
+  msg.hidden = true;
+  d.body.append(msg);
+  const okMsg = el('p', 'hint');
+  okMsg.hidden = true;
+  d.body.append(okMsg);
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)';
+  const go2 = el('button', 'btn pri');
+  go2.type = 'button';
+  go2.append(icon('check'), el('span', '', '送出並報到'));
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '收起來';
+  close.addEventListener('click', () => { d.hide(); if (done) done(); });
+  bar.append(go2, close);
+  d.body.append(bar);
+
+  go2.addEventListener('click', async () => {
+    const name = nameInput.value.trim();
+    const phone = phoneInput.value.trim();
+    msg.hidden = true;
+    okMsg.hidden = true;
+    if (!name) { msg.textContent = '要填姓名。'; msg.hidden = false; return; }
+    if (!phone) { msg.textContent = '要填電話，活動後才聯絡得上。'; msg.hidden = false; return; }
+    const now = new Date();
+    const stamp = now.toISOString().slice(0, 16).replace('T', ' ');
+    const data = {
+      id: nextIdFrom('R{yyMMdd}{seq:3}', regRows, 'id'),
+      created: stamp, status: '現場報名', event_id: e.id, event_title: e.title,
+      name: name, phone: phone, email: emailInput.value.trim(), kind: '現場來賓',
+      community: communityInput.value.trim(), news: newsInput.checked ? '是' : '否',
+      seats: String(Math.max(1, Math.floor(Number(seatsInput.value) || 1))),
+      friends: String(Math.max(0, Math.floor(Number(seatsInput.value) || 1) - 1)),
+      note: noteInput.value.trim(), onsite: '是', attend: '出席', attend_at: stamp,
+    };
+    go2.disabled = true;
+    const r = await db('save', { object: 'registration', data: data });
+    go2.disabled = false;
+    if (!r.ok) { msg.textContent = '沒有存成功：' + (r.message || r.error); msg.hidden = false; return; }
+    regRows.push({ id: r.id, data: data });
+    dropRowsCache('registration');
+    okMsg.textContent = '登記好了：' + name + '（' + data.id + '），已經算報到。下一位請直接填。';
+    okMsg.hidden = false;
+    [nameInput, phoneInput, emailInput, communityInput, noteInput].forEach((i) => (i.value = ''));
+    seatsInput.value = '1';
+    newsInput.checked = true;
+    nameInput.focus();
+  });
+
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
 }
 
 // ── 請款審核與撥款 ──────────────────────────────────────
