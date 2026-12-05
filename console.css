@@ -296,3 +296,30 @@ tbody tr:hover td{background:var(--sub)}
   body.printing .print-target .sign-table th{text-align:center}
   body.printing .print-target .sign-table td:first-child,body.printing .print-target .sign-table td:nth-child(2),body.printing .print-target .sign-table td:nth-child(4){text-align:center}
 }
+
+/* ── 簽到表：照「會員講座 報名簽到單」那份 Word ──
+   A4、邊界 1.27cm（720 twips）；表格總寬 10569 dxa，六欄 724/2370/1700/1921/1475/2379；
+   列高 720 twips≒1.27cm；華康中圓體，表頭 14pt、內容 15pt、標題 24pt。*/
+.sign-sheet{margin:0 0 22px}
+.sign-head{text-align:center;margin:0 0 8px}
+.sign-head img{width:250px;max-width:60%;height:auto}
+.sign-head .sign-title{display:block;margin:8px 0 2px;font-size:20px;font-weight:700}
+.sign-head .sign-meta{display:block;font-size:13px;color:var(--muted)}
+.sign-table{table-layout:fixed}
+.sign-table th,.sign-table td{text-align:center;vertical-align:middle}
+
+@media print{
+  @page{size:A4;margin:1.27cm}
+  body.printing .print-target .sign-sheet{page-break-inside:avoid;margin:0}
+  body.printing .print-target .page-break{page-break-before:always}
+  body.printing .print-target .sign-head{margin:0 0 .25cm}
+  body.printing .print-target .sign-head img{width:5.6cm}
+  body.printing .print-target .sign-head .sign-title{font-size:24pt;margin:.15cm 0 .1cm;color:#000;letter-spacing:.5px}
+  body.printing .print-target .sign-head .sign-title.long{font-size:18pt}
+  body.printing .print-target .sign-head .sign-meta{font-size:12pt;color:#000;margin:0 0 .15cm}
+  body.printing .print-target .sign-table{width:100%;table-layout:fixed;border-collapse:collapse;font-family:'華康中圓體','DFYuanMedium','DFPYuanW7','Noto Sans TC','Microsoft JhengHei',sans-serif}
+  body.printing .print-target .sign-table th,body.printing .print-target .sign-table td{border:1px solid #000;text-align:center;vertical-align:middle;padding:0 2px;white-space:normal;overflow:visible}
+  body.printing .print-target .sign-table th{height:1.1cm;font-size:14pt;font-weight:700}
+  body.printing .print-target .sign-table td{height:1.22cm;font-size:15pt;line-height:1.2}
+  body.printing .print-target .sign-table td:nth-child(5){font-size:11pt}
+}

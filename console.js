@@ -68,8 +68,13 @@ function printArea(node, title, subtitle) {
     window.removeEventListener('afterprint', done);
   };
   window.addEventListener('afterprint', done);
-  window.print();
-  setTimeout(done, 1000); // 有些瀏覽器不會丟 afterprint
+  // 等抬頭的圖載好再印，不然 Logo 會印成空白
+  const imgs = Array.from(node.querySelectorAll('img'));
+  Promise.all(imgs.map((img) => ((img.complete && img.naturalWidth) ? Promise.resolve()
+    : new Promise((go) => { img.addEventListener('load', go, { once: true }); img.addEventListener('error', go, { once: true }); setTimeout(go, 2500); })))).then(() => {
+    window.print();
+    setTimeout(done, 1000); // 有些瀏覽器不會丟 afterprint
+  });
 }
 
 // 協會抬頭：列印用（照「會員講座 報名簽到單」那份 Word 的版頭）
@@ -3872,7 +3877,7 @@ async function viewEventSheet() {
   const sheet = el('div', 'sheet');
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
-  sheet.append(hint('格式照「會員講座 報名簽到單」那份 Word：協會抬頭、標題「M/D 活動名稱　簽到表」、六欄（序號／會員編號／姓名／聯絡電話／備註／簽到），一張至少 16 列，名單不足的部分留白給現場加人手寫。帶朋友的人數與「未繳」會寫在備註。列印時記得在瀏覽器的列印視窗把「頁首及頁尾」取消勾選。'));
+  sheet.append(hint('格式照「會員講座 報名簽到單」那份 Word：協會抬頭、「M/D 活動名稱　簽到表」、下面一行時間／地點／講師，六欄（序號／會員編號／姓名／聯絡電話／備註／簽到），一張 16 列剛好一頁；超過 16 人自動分頁，每頁都有抬頭。帶朋友的人數與「未繳」寫在備註。列印視窗請把「頁首及頁尾」取消勾選。'));
 
   const got = await loadFinance(['registration', 'event']);
   if (!got.registration) { showReadFail(sheet, '報名名單', ROWS_ERROR.registration); return; }
@@ -3892,7 +3897,8 @@ async function viewEventSheet() {
     if (!b) return;
     const d = String(e.date || '').slice(0, 10);
     if (d && (!b.date || d < b.date)) b.date = d;
-    b.sessions.push({ name: String(e.session || '').trim() || b.title, time: String(e.time || '').trim(), place: String(e.place || '').trim(), date: d, seats: Number(e.seats) || 0 });
+    b.sessions.push({ name: String(e.session || '').trim() || b.title, time: String(e.time || '').trim(), place: String(e.place || '').trim(),
+      speaker: String(e.speaker || '').trim(), date: d, seats: Number(e.seats) || 0 });
   });
   regs.forEach((r) => touch(String(r.event_id || '').trim(), String(r.event_title || '').trim()));
   const list = Object.keys(byId).map((k) => byId[k]).sort((a, b) => String(b.date || b.id).localeCompare(String(a.date || a.id)));
@@ -3910,12 +3916,7 @@ async function viewEventSheet() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印簽到表'));
-  printBtn.addEventListener('click', () => {
-    const e = byId[eventId] || {};
-    const d = String(e.date || '');
-    const md = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : d;
-    printArea(body, orgLetterhead((md ? md : '') + (e.title || '') + '　簽到表'));
-  });
+  printBtn.addEventListener('click', () => printArea(body));
   const remindBtn = el('button', 'btn');
   remindBtn.type = 'button';
   remindBtn.append(icon('doc'), el('span', '', '寄行前提醒'));
@@ -3940,9 +3941,26 @@ async function viewEventSheet() {
     out.textContent = r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因');
   });
 
-  // 一張簽到表至少幾列（照 Word 那份是 16 列）、名單比較長時後面再留幾列空白
+  // 一張簽到表 16 列（跟 Word 樣本一樣，剛好一頁）
   const SHEET_ROWS = 16;
-  const BLANK_ROWS = 4;
+
+  // 每一張簽到表的抬頭：協會 Logo、「M/D 活動名稱　簽到表」、時間／地點／講師
+  const signHeader = (e, session, sessionName, page, pages) => {
+    const box = el('div', 'sign-head');
+    const logo = el('img');
+    logo.src = 'assets/logo-horizontal.png';
+    logo.alt = '全國公寓大廈管理委員聯誼會';
+    box.append(logo);
+    const d = String(e.date || '');
+    const md = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10)) : d;
+    // 活動名稱很長時標題自動縮一級，才不會折成兩行
+    const titleText = md + (e.title || '') + '　簽到表' + (sessionName ? '（' + sessionName + '）' : '') +
+      (pages > 1 ? '　第 ' + (page + 1) + '／' + pages + ' 頁' : '');
+    box.append(el('b', 'sign-title' + (titleText.length > 22 ? ' long' : ''), titleText));
+    const bits = [session.time ? '時間：' + session.time : '', session.place ? '地點：' + session.place : '', session.speaker ? '講師：' + session.speaker : ''].filter(Boolean);
+    if (bits.length) box.append(el('span', 'sign-meta', bits.join('　')));
+    return box;
+  };
 
   const paint = () => {
     const e = byId[eventId];
@@ -3972,34 +3990,42 @@ async function viewEventSheet() {
     const groups = {};
     const order = [];
     people.forEach((p) => { if (!groups[p.session]) { groups[p.session] = []; order.push(p.session); } groups[p.session].push(p); });
-    order.forEach((name) => {
+    // 一個環節一張表；一張 16 列（跟 Word 樣本一樣剛好一頁），超過就自動分頁，每頁都有抬頭
+    order.forEach((name, gi) => {
       const rows = groups[name];
-      // 只有一個環節時，列印不用再寫一次環節名（抬頭已經有活動名稱了）
-      const h = el('h3', order.length > 1 ? '' : 'no-print', name + '（' + rows.length + ' 筆、' + rows.reduce((t, p) => t + p.seats, 0) + ' 人）');
-      h.style.cssText = 'font-size:14.5px;margin:18px 0 6px';
-      body.append(h);
-      // 欄位照「會員講座 報名簽到單」那份 Word：序號、會員編號、姓名、聯絡電話、備註、簽到。
-      // 名單不足 SHEET_ROWS 列就補空白到 SHEET_ROWS，超過就在後面再留 BLANK_ROWS 列（現場加人用）。
-      const want = Math.max(SHEET_ROWS, rows.length + BLANK_ROWS);
-      const all = rows.slice();
-      while (all.length < want) all.push({ blank: true });
-      all.forEach((p, i) => (p.seq = i + 1));
-      const table = finTable([
-        { label: '序號', right: 1, get: (p) => String(p.seq) },
-        { label: '會員編號', get: (p) => (p.blank ? '' : p.memberId) },
-        { label: '姓名', get: (p) => (p.blank ? '' : p.name) },
-        { label: '聯絡電話', get: (p) => (p.blank ? '' : p.phone) },
-        { label: '備註', get: (p) => (p.blank ? '' : [p.seats > 1 ? p.seats + ' 人' : '', p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　')) },
-        { label: '簽到', get: () => '' },
-      ], all, 'event.sheet');
-      table.classList.add('sign-table');
-      Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
-        if (all[i] && all[i].blank) tr.classList.add('blank-row');
-      });
-      const heads = Array.from(table.querySelectorAll('thead th'));
-      const widths = ['52px', '110px', '', '130px', '150px', '150px'];
-      heads.forEach((th, i) => { if (widths[i] && !th.style.width) th.style.width = widths[i]; });
-      body.append(table);
+      const session = (e.sessions || []).filter((x) => x.name === name)[0] || {};
+      const pages = Math.max(1, Math.ceil(rows.length / SHEET_ROWS));
+      for (let page = 0; page < pages; page++) {
+        const sheetBox = el('div', 'sign-sheet');
+        if (gi || page) sheetBox.classList.add('page-break');
+        sheetBox.append(signHeader(e, session, order.length > 1 ? name : '', page, pages));
+        const slice = rows.slice(page * SHEET_ROWS, (page + 1) * SHEET_ROWS);
+        const all = slice.slice();
+        while (all.length < SHEET_ROWS) all.push({ blank: true });
+        all.forEach((p, i) => (p.seq = page * SHEET_ROWS + i + 1));
+        const table = finTable([
+          { label: '序號', get: (p) => String(p.seq) },
+          { label: '會員編號', get: (p) => (p.blank ? '' : p.memberId) },
+          { label: '姓名', get: (p) => (p.blank ? '' : p.name) },
+          { label: '聯絡電話', get: (p) => (p.blank ? '' : p.phone) },
+          { label: '備註', get: (p) => (p.blank ? '' : [p.seats > 1 ? p.seats + ' 人' : '', p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　')) },
+          { label: '簽到', get: () => '' },
+        ], all, 'event.sheet');
+        table.classList.add('sign-table');
+        // 欄寬照 Word：724 / 2370 / 1700 / 1921 / 1475 / 2379（總寬 10569）
+        const cols = el('colgroup');
+        [724, 2370, 1700, 1921, 1475, 2379].forEach((w) => {
+          const c = el('col');
+          c.style.width = ((w / 10569) * 100).toFixed(2) + '%';
+          cols.append(c);
+        });
+        table.prepend(cols);
+        Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
+          if (all[i] && all[i].blank) tr.classList.add('blank-row');
+        });
+        sheetBox.append(table);
+        body.append(sheetBox);
+      }
     });
   };
   pick.addEventListener('change', () => { eventId = pick.value; out.hidden = true; paint(); });
