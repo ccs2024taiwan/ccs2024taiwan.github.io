@@ -3062,21 +3062,28 @@ async function stockTake(edition, count, data) {
   const take = free.slice(0, count);
   const from = Number(take[0].data.seq) || 0;
   const to = Number(take[take.length - 1].data.seq) || 0;
-  for (let i = 0; i < take.length; i++) {
-    const r = take[i];
-    const patch = Object.assign({}, r.data, {
+  const today = new Date().toISOString().slice(0, 10);
+  // 收入平均分到每一本（餘數給第一本），這樣每一列都看得到金額，加總也還是原來的數字
+  const total = Math.round(Number(data.income) || 0);
+  const each = count ? Math.floor(total / count) : 0;
+  const rest = total - each * count;
+  const batch = count > 1 ? '（共 ' + count + ' 本，第 ' + from + '～' + to + ' 本）' : '';
+  const rows = take.map((r, i) => ({
+    id: r.id,
+    data: {
       state: '已出',
-      out_at: new Date().toISOString().slice(0, 10),
-      source: data.source,
-      use: i === 0 ? data.use : '↑ 同上',
-      income: i === 0 ? data.income : '',
-      note: i === 0 ? (data.note || '') + (count > 1 ? '（共 ' + count + ' 本，第 ' + from + '～' + to + ' 本）' : '') : '↑ 同上',
-    });
-    const saved = await db('save', { object: 'book_copy', id: r.id, data: patch });
-    dropRowsCache('book_copy');
-    if (!saved.ok) return { ok: false, message: '第 ' + r.data.seq + ' 本沒有成功：' + (saved.message || saved.error) };
-  }
-  return { ok: true, from: from, to: to, count: count };
+      out_at: today,
+      source: data.source || '',
+      use: data.use || '',
+      income: total ? String(each + (i === 0 ? rest : 0)) : '',
+      note: (data.note || '') + batch,
+    },
+  }));
+  const saved = await db('save-many', { object: 'book_copy', rows: rows, who: '出庫登記' });
+  dropRowsCache('book_copy');
+  if (!saved.ok) return { ok: false, message: '沒有成功：' + (saved.message || saved.error) };
+  if ((saved.problems || []).length) return { ok: false, message: saved.problems.slice(0, 3).join('；') };
+  return { ok: true, from: from, to: to, count: count, income: total };
 }
 
 async function viewStock() {
@@ -3432,7 +3439,8 @@ function stockForm(mode, editions) {
     });
     if (!r.ok) return fail(r.message || '沒有成功');
     d.hide();
-    alert('已登記出庫：' + edition + ' 第 ' + r.from + (r.count > 1 ? '～' + r.to : '') + ' 本。');
+    alert('已登記出庫：' + edition + ' 第 ' + r.from + (r.count > 1 ? '～' + r.to : '') + ' 本' +
+      (r.income ? '，收入合計 ' + nt(r.income) + ' 元（平均記在每一本上）' : '') + '。');
     viewStock();
   });
 

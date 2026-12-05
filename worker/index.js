@@ -24,6 +24,7 @@
  *   POST /api/actions          Apps Script 把「可以按的動作」推進來（要金鑰）
  *   POST /api/record-status    審核按下去之後，只改那一筆的狀態並留痕（要金鑰）
  *   POST /api/save             新增或修改一筆（要通行證；正本在 D1 的資料才可以）
+ *   POST /api/save-many        一次改很多筆（同一種資料；出庫登記那種一次改五十本用的）
  *   GET  /api/permits          個別授權一覽（只有秘書長）
  *   GET  /api/export           整個資料庫倒出來備份（要金鑰）
  *   POST /api/find             依欄位值找資料（要金鑰；給 Apps Script 比對用）
@@ -900,6 +901,59 @@ async function api(request, env, url) {
   // 把某個欄位整個從每一筆資料裡刪掉（例如身分證字號不再蒐集）。
   // 跟設定庫還有沒有這個欄位無關，所以欄位定義拿掉之後，殘留的舊值也清得乾淨。
   // dry: true 只回報有幾筆有值，不會動到資料。
+  // 一次改很多筆：跟 /api/save 同一套權限、同一套欄位檢查，但只走一趟網路。
+  // body: { object, rows: [{ id, data }], who }
+  if (path === 'save-many' && request.method === 'POST') {
+    const meta5 = await loadMeta(env);
+    const body5 = await request.json().catch(() => ({}));
+    const object5 = meta5.objects.find((o) => o.id === body5.object);
+    if (!object5) return fail('object_not_found', 404);
+    if (!ownedHere(object5)) return fail('not_editable_here', 409, '「' + object5.label + '」的正本還在試算表');
+    const act5 = await asSystem(body5);
+    if (!canDo(object5, act5.role, 'update', act5.who)) return fail('forbidden', 403);
+    const list5 = Array.isArray(body5.rows) ? body5.rows : [];
+    if (!list5.length) return fail('missing_fields');
+    if (list5.length > 500) return fail('too_many', 400, '一次最多 500 筆');
+    const seen5 = VISIBLE[act5.role] || VISIBLE.guest;
+    const now5 = new Date().toISOString();
+    const me5 = act5.who.name || act5.who.id || 'console';
+    const writes5 = [];
+    const problems5 = [];
+    let done5 = 0;
+    for (const item of list5) {
+      const id5 = String((item && item.id) || '').trim();
+      if (!id5) { problems5.push('少了編號'); continue; }
+      const row5 = await env.DB.prepare('SELECT * FROM record WHERE object_id = ? AND id = ? AND deleted_at IS NULL').bind(object5.id, id5).first();
+      if (!row5) { problems5.push(id5 + '：找不到'); continue; }
+      const before5 = parse(row5.data) || {};
+      const data5 = Object.assign({}, before5);
+      const input5 = (item && item.data && typeof item.data === 'object') ? item.data : {};
+      let bad5 = '';
+      object5.fields.forEach((fd) => {
+        if (fd.privacy === 'secret' && act5.role !== 'admin') return;
+        if (!seen5.includes(fd.privacy)) return;
+        if (!Object.prototype.hasOwnProperty.call(input5, fd.key)) return;
+        const v5 = input5[fd.key];
+        const err5 = fieldError(fd, v5);
+        if (err5) { bad5 = bad5 || (id5 + '：' + err5); return; }
+        data5[fd.key] = v5 === '' ? null : v5;
+      });
+      if (bad5) { problems5.push(bad5); continue; }
+      const title5 = String(data5[object5.titleField] || row5.title || '').slice(0, 120);
+      const status5 = String(data5.status || row5.status || '');
+      writes5.push(env.DB.prepare('UPDATE record SET data = ?, status = ?, title = ?, updated_at = ?, updated_by = ? WHERE object_id = ? AND id = ?')
+        .bind(JSON.stringify(data5), status5, title5, now5, me5, object5.id, id5));
+      done5++;
+    }
+    if (writes5.length) await env.DB.batch(writes5);
+    if (done5) {
+      const auditId5 = (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)).toUpperCase();
+      await env.DB.prepare('INSERT INTO audit (id, at, who, role, scope, target, action, before_json, after_json) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(auditId5, now5, me5, act5.role, object5.id, String(list5.length) + ' 筆', 'save-many', null, JSON.stringify({ done: done5 })).run();
+    }
+    return ok({ done: done5, problems: problems5 });
+  }
+
   if (path === 'field-drop' && request.method === 'POST') {
     if (!(await keyOk(request, env))) return fail('unauthorized', 401);
     const b4 = await request.json().catch(() => ({}));
