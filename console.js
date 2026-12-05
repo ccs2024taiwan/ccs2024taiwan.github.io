@@ -3120,6 +3120,10 @@ async function viewStock() {
     outBtn.type = 'button';
     outBtn.append(icon('out'), el('span', '', '出庫登記（贈送、現場販售…）'));
     outBtn.addEventListener('click', () => stockForm('take', editions));
+    const fixBtn = el('button', 'btn quiet');
+    fixBtn.type = 'button';
+    fixBtn.append(icon('doc'), el('span', '', '補寫用途與收入'));
+    fixBtn.addEventListener('click', () => stockForm('fix', editions));
     const syncBtn = el('button', 'btn quiet');
     syncBtn.type = 'button';
     syncBtn.append(icon('check'), el('span', '', '跟訂單對一下'));
@@ -3140,7 +3144,7 @@ async function viewStock() {
       dropRowsCache('book_copy');
       viewStock();
     });
-    tools.append(addBtn, outBtn, syncBtn);
+    tools.append(addBtn, outBtn, fixBtn, syncBtn);
     sheet.append(tools);
   }
   const total = list.reduce((t, x) => ({ printed: t.printed + x.printed, used: t.used + x.used, held: t.held + x.held, left: t.left + x.left, income: t.income + x.income }), { printed: 0, used: 0, held: 0, left: 0, income: 0 });
@@ -3345,15 +3349,47 @@ async function viewStock() {
   paintTabs();
   paintList();
 }
+// 補寫某個版次、某個流水號範圍的來源／用途／收入。
+// 2026-12-05 以前一次出很多本時，用途與收入只寫在第一本、其餘寫「↑ 同上」，用這個補回去。
+async function stockFix(edition, from, to, data) {
+  const got = await loadFinance(['book_copy'], true);
+  const hit = (got.book_copy || [])
+    .filter((r) => String((r.data || {}).edition || '').trim() === edition)
+    .filter((r) => { const n = Number((r.data || {}).seq) || 0; return n >= from && n <= to; })
+    .sort((a, b) => (Number((a.data || {}).seq) || 0) - (Number((b.data || {}).seq) || 0));
+  if (!hit.length) return { ok: false, message: '這個範圍裡沒有資料（' + edition + ' 第 ' + from + '～' + to + ' 本）。' };
+  const count = hit.length;
+  // 收入平均分到每一本（餘數給第一本），加總還是原來的數字
+  const total = Math.round(Number(data.income) || 0);
+  const each = Math.floor(total / count);
+  const rest = total - each * count;
+  const rows = hit.map((r, i) => {
+    const patch = {};
+    if (data.use) patch.use = data.use;
+    if (data.source) patch.source = data.source;
+    if (data.note) patch.note = data.note;
+    if (total) patch.income = String(each + (i === 0 ? rest : 0));
+    return { id: r.id, data: patch };
+  });
+  const saved = await db('save-many', { object: 'book_copy', rows: rows, who: '補寫庫存' });
+  dropRowsCache('book_copy');
+  if (!saved.ok) return { ok: false, message: '沒有成功：' + (saved.message || saved.error) };
+  if ((saved.problems || []).length) return { ok: false, message: saved.problems.slice(0, 3).join('；') };
+  return { ok: true, count: count, income: total, from: Number(hit[0].data.seq) || from, to: Number(hit[count - 1].data.seq) || to };
+}
+
 // 進貨／出庫的小表單，從右邊滑出來
 function stockForm(mode, editions) {
   const d = ensureDrawer();
   const add = mode === 'add';
-  d.title.replaceChildren(el('span', '', add ? '新增庫存（進貨）' : '出庫登記'));
+  const fix = mode === 'fix';
+  d.title.replaceChildren(el('span', '', add ? '新增庫存（進貨）' : fix ? '補寫用途與收入' : '出庫登記'));
   d.body.replaceChildren();
   d.body.append(hint(add
     ? '印了一刷、或收到一批書的時候用。會照這個版次現有的最後一本往下編號。'
-    : '公關贈送、現場販售、樣書這些不是從官網訂單出去的，在這裡登記。會從還在庫的裡面照流水號拿。'));
+    : fix
+      ? '指定版次與流水號範圍，把來源、用途、收入一次補寫回去（以前一次出很多本時，這些只寫在第一本）。收入會平均記在每一本上，加總不變；留白的欄位不會動。'
+      : '公關贈送、現場販售、樣書這些不是從官網訂單出去的，在這裡登記。會從還在庫的裡面照流水號拿。'));
 
   const field = (label, node, help) => {
     const wrap = el('div', 'fld');
@@ -3379,7 +3415,20 @@ function stockForm(mode, editions) {
   countInput.min = '1';
   countInput.value = add ? '100' : '1';
   countInput.style.cssText = style;
-  field(add ? '這一批幾本' : '出幾本', countInput);
+  let fromInput = null;
+  let toInput = null;
+  if (fix) {
+    fromInput = el('input');
+    fromInput.type = 'number';
+    fromInput.style.cssText = style;
+    field('從第幾本', fromInput, '流水號。例：206');
+    toInput = el('input');
+    toInput.type = 'number';
+    toInput.style.cssText = style;
+    field('到第幾本', toInput, '例：255');
+  } else {
+    field(add ? '這一批幾本' : '出幾本', countInput);
+  }
 
   let sourceInput = null;
   let useInput = null;
@@ -3387,15 +3436,16 @@ function stockForm(mode, editions) {
   if (!add) {
     sourceInput = el('select');
     sourceInput.style.cssText = style;
+    if (fix) { const o = el('option', '', '（不改）'); o.value = ''; sourceInput.append(o); }
     ['贈送', '現場販售', '樣書', '損毀', '其他'].forEach((x) => { const o = el('option', '', x); o.value = x; sourceInput.append(o); });
     field('來源（出去的原因）', sourceInput);
     useInput = el('input');
     useInput.style.cssText = style;
-    field('用途（給誰／做什麼）', useInput, '例：臺中市政府王科長、11/30 會員大會');
+    field('用途（給誰／做什麼）', useInput, fix ? '例：榮譽會員廖鉑霆訂購' : '例：臺中市政府王科長、11/30 會員大會');
     incomeInput = el('input');
     incomeInput.type = 'number';
     incomeInput.style.cssText = style;
-    field('收入（沒收錢就留白）', incomeInput);
+    field(fix ? '收入合計（這個範圍總共收多少；沒收錢就留白）' : '收入（沒收錢就留白）', incomeInput);
   }
   const noteInput = el('input');
   noteInput.style.cssText = style;
@@ -3408,7 +3458,7 @@ function stockForm(mode, editions) {
   bar.style.cssText = 'display:flex;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)';
   const go = el('button', 'btn pri');
   go.type = 'button';
-  go.append(icon('check'), el('span', '', add ? '加入庫存' : '登記出庫'));
+  go.append(icon('check'), el('span', '', add ? '加入庫存' : fix ? '補寫這個範圍' : '登記出庫'));
   const cancel = el('button', 'btn quiet');
   cancel.type = 'button';
   cancel.textContent = '取消';
@@ -3423,6 +3473,23 @@ function stockForm(mode, editions) {
     go.disabled = true;
     msg.hidden = true;
     if (!edition) return fail('要填版次。');
+    if (fix) {
+      const a = Math.floor(Number(fromInput.value) || 0);
+      const b = Math.floor(Number(toInput.value) || 0);
+      if (!(a > 0) || !(b > 0)) return fail('要填流水號範圍（從第幾本、到第幾本）。');
+      if (b < a) return fail('「到第幾本」要大於或等於「從第幾本」。');
+      if (!useInput.value.trim() && !incomeInput.value.trim() && !sourceInput.value && !noteInput.value.trim()) return fail('至少要填一個要補寫的欄位。');
+      const got = await stockFix(edition, a, b, {
+        source: sourceInput.value, use: useInput.value.trim(),
+        income: incomeInput.value.trim() ? Number(incomeInput.value) : '',
+        note: noteInput.value.trim(),
+      });
+      if (!got.ok) return fail(got.message || '沒有成功');
+      d.hide();
+      alert('補寫好了：' + edition + ' 第 ' + got.from + '～' + got.to + ' 本，共 ' + got.count + ' 本' +
+        (got.income ? '，收入合計 ' + nt(got.income) + ' 元（平均記在每一本上）' : '') + '。');
+      return viewStock();
+    }
     if (!(count > 0)) return fail('本數要大於 0。');
     if (add) {
       const r = await stockAdd(edition, count, '', noteInput.value.trim());
