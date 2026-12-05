@@ -38,8 +38,38 @@ const db = async (path, body) => {
   const s = session.get();
   const headers = { 'content-type': 'application/json' };
   if (s && s.token) headers.authorization = 'Bearer ' + s.token;
-  const res = await fetch(DB_URL + '/api/' + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
-  return res.json();
+  try {
+    const res = await fetch(DB_URL + '/api/' + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+    const out = await res.json();
+    if (out && out.ok === false && !out.status) out.status = res.status;
+    return out;
+  } catch (err) {
+    return { ok: false, error: 'network', message: '連不上官網資料庫（' + String(err && err.message ? err.message : err).slice(0, 60) + '）' };
+  }
+};
+
+// 讀不到資料時給一句看得懂的話：是沒權限、憑證過期，還是連線問題
+const readFail = (what, r) => {
+  const code = (r && (r.error || '')) || '';
+  if (code === 'forbidden' || code === 'unauthorized' || (r && (r.status === 401 || r.status === 403))) {
+    return '讀不到' + what + '：目前這個帳號沒有權限，或登入已經過期。請按右上角登出再登入一次。';
+  }
+  if (code === 'object_not_found') return '讀不到' + what + '：設定庫裡還沒有這一種資料。請到試算表按「同步 → 更新設定庫」。';
+  if (code === 'network') return (r && r.message) || '連不上官網資料庫，請檢查網路後重新整理。';
+  return '讀不到' + what + '：' + (code || (r && r.message) || '未知原因');
+};
+
+// 把錯誤訊息放進畫面，並補一句「資料庫看到的身分」：
+// 秘書長應該是 admin；如果顯示 member 或 guest，就是登入過期或〈管理員會員編號〉設錯了。
+const showReadFail = (box, what, r) => {
+  const p = el('p', 'err', readFail(what, r));
+  box.append(p);
+  db('me').then((me) => {
+    if (!me || !me.ok) return;
+    const who = (me.role || '未知') + (me.name ? '／' + me.name : '') + (me.id ? '（' + me.id + '）' : '');
+    p.textContent += '　資料庫看到的身分：' + who + (me.role === 'admin' ? '' : '（秘書長應該是 admin）');
+  });
+  return p;
 };
 
 const appsScript = async (payload) => {
@@ -2526,13 +2556,17 @@ function dropRowsCache(object) {
   else Object.keys(ROWS_CACHE).forEach((k) => delete ROWS_CACHE[k]);
 }
 
+// 最後一次讀失敗的原因（給畫面顯示用）
+const ROWS_ERROR = {};
+
 async function loadFinance(objects, fresh) {
   const out = {};
   for (const object of objects) {
     const hit = ROWS_CACHE[object];
     if (!fresh && hit && Date.now() - hit.at < ROWS_CACHE_MS) { out[object] = hit.rows; continue; }
     const first = await db('list', { object: object, limit: 1000 });
-    if (!first.ok) { out[object] = null; continue; }
+    if (!first.ok) { out[object] = null; ROWS_ERROR[object] = first; continue; }
+    delete ROWS_ERROR[object];
     const rows = first.rows || [];
     let cursor = first.nextCursor;
     while (cursor && rows.length < 20000) {
@@ -2650,7 +2684,7 @@ async function viewYearly() {
   sheet.append(hint('本會是現金收支制，不做損益表，改看各年度的收入、支出與結餘。9 字頭（暫收、暫付、內部轉帳）不計入。'));
 
   const got = await loadFinance(['journal']);
-  if (!got.journal) { sheet.append(el('p', 'err', '讀不到日記帳')); return; }
+  if (!got.journal) { showReadFail(sheet, '日記帳', ROWS_ERROR.journal); return; }
   const years = yearlyOf(got.journal);
   if (!years.length) { info.textContent = '日記帳還沒有資料'; return; }
   const last = years[years.length - 1];
@@ -2688,7 +2722,7 @@ async function viewCash() {
   sheet.append(hint('現金收支制用這張取代資產負債表：各帳戶的期初、本年度收入與支出、期末。銀行以對帳單的餘額為準；「現金在手」是從銀行領出來、還沒用 LINE Pay／現金付掉的錢。'));
 
   const got = await loadFinance(['journal', 'bank']);
-  if (!got.journal) { sheet.append(el('p', 'err', '讀不到日記帳')); return; }
+  if (!got.journal) { showReadFail(sheet, '日記帳', ROWS_ERROR.journal); return; }
   if (!got.bank) {
     sheet.append(el('p', 'err', '讀不到銀行明細。請先到試算表按「同步 → 更新設定庫」再按「推上去」。'));
     return;
@@ -3803,7 +3837,7 @@ async function viewEventSheet() {
   sheet.append(hint('選一場活動就會列出簽到表，按「列印」直接印出來帶去現場。取消的不列；待繳費的會列出來並標「未繳」，現場收款後請到「報名名單」按確認收款。'));
 
   const got = await loadFinance(['registration', 'event']);
-  if (!got.registration) { sheet.append(el('p', 'err', '讀不到報名名單')); return; }
+  if (!got.registration) { showReadFail(sheet, '報名名單', ROWS_ERROR.registration); return; }
   const regs = got.registration.map((r) => r.data || {});
   const events = (got.event || []).map((r) => r.data || {});
 
