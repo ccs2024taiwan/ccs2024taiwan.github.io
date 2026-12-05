@@ -48,6 +48,27 @@ const db = async (path, body) => {
   }
 };
 
+// 列印：只印指定的那一塊（標題用 .print-head 另外給，畫面上看不到、只有列印時出現）
+// 不標的話會把整個管理台（左欄、按鈕、分頁）都印出來。
+function printArea(node, title, subtitle) {
+  if (!node) return window.print();
+  const head = el('div', 'print-head');
+  head.append(el('b', '', title || ''));
+  if (subtitle) head.append(el('span', '', subtitle));
+  node.prepend(head);
+  node.classList.add('print-target');
+  document.body.classList.add('printing');
+  const done = () => {
+    document.body.classList.remove('printing');
+    node.classList.remove('print-target');
+    head.remove();
+    window.removeEventListener('afterprint', done);
+  };
+  window.addEventListener('afterprint', done);
+  window.print();
+  setTimeout(done, 1000); // 有些瀏覽器不會丟 afterprint
+}
+
 // 讀不到資料時給一句看得懂的話：是沒權限、憑證過期，還是連線問題
 const readFail = (what, r) => {
   const code = (r && (r.error || '')) || '';
@@ -2061,7 +2082,8 @@ async function viewStatement() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印這一頁'));
-  printBtn.addEventListener('click', () => window.print());
+  printBtn.addEventListener('click', () => printArea(out, '全國公寓大廈管理委員聯誼會　民國 ' + rocOf(Number(pick.value)) + ' 年度收支表',
+    '單位：新臺幣元　列印日期 ' + new Date().toLocaleDateString('zh-TW')));
   const docBtn = el('button', 'btn quiet');
   docBtn.type = 'button';
   docBtn.append(icon('doc'), el('span', '', '產生 Google 文件'));
@@ -2372,7 +2394,7 @@ async function viewRecon() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印'));
-  printBtn.addEventListener('click', () => window.print());
+  printBtn.addEventListener('click', () => printArea(out, '全國公寓大廈管理委員聯誼會　' + ym + ' 對帳', '列印日期 ' + new Date().toLocaleDateString('zh-TW')));
   const againBtn = el('button', 'btn quiet');
   againBtn.type = 'button';
   againBtn.append(icon('check'), el('span', '', '改完重算'));
@@ -2693,10 +2715,11 @@ async function viewYearly() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印這一頁'));
-  printBtn.addEventListener('click', () => window.print());
-  sheet.append(printBtn);
+  const yearlyBox = el('div');
+  printBtn.addEventListener('click', () => printArea(yearlyBox, '全國公寓大廈管理委員聯誼會　年度結餘表', '單位：新臺幣元　列印日期 ' + new Date().toLocaleDateString('zh-TW')));
+  sheet.append(printBtn, yearlyBox);
 
-  sheet.append(finTable([
+  yearlyBox.append(finTable([
     { label: '年度', get: (x) => '民國 ' + rocOf(x.year) + ' 年（' + x.year + '）' },
     { label: '筆數', right: 1, get: (x) => String(x.rows) },
     { label: '收入', right: 1, get: (x) => nt(x.income) + ' 元' },
@@ -2743,7 +2766,8 @@ async function viewCash() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印'));
-  printBtn.addEventListener('click', () => window.print());
+  printBtn.addEventListener('click', () => printArea(out, '全國公寓大廈管理委員聯誼會　民國 ' + rocOf(Number(year)) + ' 年度現金收支餘額表',
+    '單位：新臺幣元　列印日期 ' + new Date().toLocaleDateString('zh-TW')));
   bar.append(pickLabel, pick, printBtn);
   sheet.append(bar);
   const out = el('div');
@@ -3834,7 +3858,7 @@ async function viewEventSheet() {
   const sheet = el('div', 'sheet');
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
-  sheet.append(hint('選一場活動就會列出簽到表，按「列印」直接印出來帶去現場。取消的不列；待繳費的會列出來並標「未繳」，現場收款後請到「報名名單」按確認收款。'));
+  sheet.append(hint('選一場活動就會列出簽到表，按「列印簽到表」只會印表格（不會印到管理台的畫面）。欄位是會員編號、姓名、電話、人數、備註、簽到；名單底下留 8 列空白給現場臨時加入的人手寫。取消的不列；待繳費的會在備註標「未繳」，現場收款後請到「報名名單」按確認收款。'));
 
   const got = await loadFinance(['registration', 'event']);
   if (!got.registration) { showReadFail(sheet, '報名名單', ROWS_ERROR.registration); return; }
@@ -3871,8 +3895,12 @@ async function viewEventSheet() {
   bar.append(pickLabel, pick);
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
-  printBtn.append(icon('doc'), el('span', '', '列印'));
-  printBtn.addEventListener('click', () => window.print());
+  printBtn.append(icon('doc'), el('span', '', '列印簽到表'));
+  printBtn.addEventListener('click', () => {
+    const e = byId[eventId] || {};
+    printArea(body, '全國公寓大廈管理委員聯誼會　' + (e.title || '') + '　簽到表',
+      (e.date || '') + (e.sessions && e.sessions.length ? '　' + e.sessions.map((x) => x.name + (x.time ? ' ' + x.time : '')).join('｜') : ''));
+  });
   const remindBtn = el('button', 'btn');
   remindBtn.type = 'button';
   remindBtn.append(icon('doc'), el('span', '', '寄行前提醒'));
@@ -3897,12 +3925,16 @@ async function viewEventSheet() {
     out.textContent = r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因');
   });
 
+  // 名單下面要留幾列空白（現場加人用）
+  const BLANK_ROWS = 8;
+
   const paint = () => {
     const e = byId[eventId];
     body.replaceChildren();
     const people = regs.filter((r) => String(r.event_id || '').trim() === eventId && String(r.status || '').trim() !== '取消')
       .map((r) => ({
         name: String(r.name || '').trim(), kind: String(r.kind || '').trim(), memberId: String(r.member_id || '').trim(),
+        phone: String(r.phone || '').trim(), note: String(r.note || '').trim(),
         session: String(r.session || '').trim() || e.title, seats: Number(r.seats) || 1, fee: Number(r.fee) || 0,
         status: String(r.status || '').trim(), email: String(r.email || '').trim(), id: String(r.id || '').trim(),
         ok: String(r.status || '').trim() === '報名成功',
@@ -3929,18 +3961,28 @@ async function viewEventSheet() {
       const h = el('h3', '', name + '（' + rows.length + ' 筆、' + rows.reduce((t, p) => t + p.seats, 0) + ' 人）');
       h.style.cssText = 'font-size:14.5px;margin:18px 0 6px';
       body.append(h);
+      // 名單底下留幾列空白，現場臨時來的人可以直接手寫
+      const blanks = [];
+      for (let i = 0; i < BLANK_ROWS; i++) blanks.push({ blank: true, seats: 0 });
+      const all = rows.concat(blanks);
+      all.forEach((p, i) => (p.seq = i + 1));
       const table = finTable([
-        { label: '序', right: 1, get: (p) => String(rows.indexOf(p) + 1) },
-        { label: '姓名', get: (p) => p.name },
-        { label: '身分', get: (p) => p.kind },
-        { label: '會員編號', get: (p) => p.memberId },
-        { label: '人數', right: 1, get: (p) => String(p.seats) },
-        { label: '繳費', get: (p) => (p.fee ? (p.ok ? '已繳 ' + nt(p.fee) : '未繳 ' + nt(p.fee)) : '免費') },
-        { label: '報名編號', get: (p) => p.id },
+        { label: '序', right: 1, get: (p) => String(p.seq) },
+        { label: '會員編號', get: (p) => (p.blank ? '' : p.memberId) },
+        { label: '姓名', get: (p) => (p.blank ? '' : p.name) },
+        { label: '電話', get: (p) => (p.blank ? '' : p.phone) },
+        { label: '人數', right: 1, get: (p) => (p.blank ? '' : String(p.seats)) },
+        { label: '備註', get: (p) => (p.blank ? '' : [p.fee && !p.ok ? '未繳 ' + nt(p.fee) : '', p.note].filter(Boolean).join('　')) },
         { label: '簽到', get: () => '' },
-      ], rows, 'event.sheet');
-      const last = table.querySelector('thead th:last-child');
-      if (last && !last.style.width) last.style.width = '150px';
+      ], all, 'event.sheet');
+      // 空白列與簽到欄要留得下字
+      Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
+        if (all[i] && all[i].blank) tr.classList.add('blank-row');
+        tr.style.height = '34px';
+      });
+      const heads = Array.from(table.querySelectorAll('thead th'));
+      if (heads[0] && !heads[0].style.width) heads[0].style.width = '42px';
+      if (heads[6] && !heads[6].style.width) heads[6].style.width = '140px';
       body.append(table);
     });
   };
@@ -4284,7 +4326,7 @@ async function viewReconReport() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印'));
-  printBtn.addEventListener('click', () => window.print());
+  printBtn.addEventListener('click', () => printArea(pre, '全國公寓大廈管理委員聯誼會　對帳報告', (pick.value || '本年度') + '　列印日期 ' + new Date().toLocaleDateString('zh-TW')));
   bar.append(pickLabel, pick, goBtn, mailBtn, copyBtn, printBtn);
   sheet.append(bar);
   const out = el('p', 'hint');

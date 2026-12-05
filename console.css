@@ -259,3 +259,29 @@ tbody tr:hover td{background:var(--sub)}
   thead{display:table-header-group}
   thead th{position:static}
 }
+
+/* ── 列印：只印標了 .print-target 的那一塊 ── */
+/* 用 visibility 而不是 display，才不會因為它藏在很多層裡面而跟著消失 */
+@media print{
+  @page{margin:12mm}
+  body.printing{background:#fff}
+  body.printing *{visibility:hidden}
+  body.printing .print-target,body.printing .print-target *{visibility:visible}
+  body.printing .print-target{position:absolute;left:0;top:0;width:100%;padding:0;margin:0;color:#000;background:#fff}
+  body.printing .print-target .no-print{display:none}
+  body.printing .print-target table{width:100%;border-collapse:collapse;font-size:12px}
+  body.printing .print-target th,body.printing .print-target td{border:1px solid #777;padding:6px 8px;white-space:normal;max-width:none;color:#000;background:#fff}
+  body.printing .print-target thead th{font-weight:700}
+  body.printing .print-target thead{display:table-header-group}
+  body.printing .print-target tr{page-break-inside:avoid}
+  body.printing .print-target .tw{max-height:none;overflow:visible;margin:0}
+  body.printing .print-target h1,body.printing .print-target h2,body.printing .print-target h3{color:#000}
+  body.printing .print-head{display:block;margin:0 0 10px}
+  body.printing .print-head b{font-size:17px}
+  body.printing .print-head span{display:block;font-size:12px;color:#333;margin-top:2px}
+}
+.print-head{display:none}
+
+/* 簽到表的空白列：畫面上淡一點，列印時就是空格 */
+.blank-row td{height:34px}
+@media print{body.printing .print-target .blank-row td{height:30px}}
