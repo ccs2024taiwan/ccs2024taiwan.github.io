@@ -6081,6 +6081,54 @@ async function viewForms() {
   }
 }
 
+// 把 LINE 官方帳號後台現有的自動回應貼進來（LINE 不開放讀取後台設定，只能用貼的）
+function pasteAutoDrawer(done) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '從 LINE 後台貼過來'));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  d.body.append(hint('LINE 沒有開放程式讀取官方帳號後台的「自動回應訊息」，所以請把後台那幾則複製過來貼在下面，我幫你建成可以管理的版本。格式：一則一段，段與段之間空一行；每一段第一行寫關鍵字（多個用「、」分開），第二行開始是回覆內容。'));
+  const sample = el('pre');
+  sample.style.cssText = 'white-space:pre-wrap;font:inherit;font-size:12.5px;line-height:1.7;margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sub);color:var(--muted)';
+  sample.textContent = ['入會、加入', '想加入我們的話，請到官網填表：https://…', '', '會費、繳費', '常年會費一年一次…'].join(String.fromCharCode(10));
+  d.body.append(el('p', 'hint', '例如這樣：'), sample);
+  const area = el('textarea');
+  area.rows = 12;
+  area.placeholder = '把 LINE 後台的自動回應貼在這裡';
+  area.style.cssText = 'font:inherit;font-size:13.5px;line-height:1.8;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink);width:100%;resize:vertical';
+  d.body.append(area);
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  d.body.append(msg);
+  const say2 = (good, text) => { msg.hidden = false; msg.className = good ? 'hint' : 'err'; msg.textContent = text; };
+  const bar2 = el('div');
+  bar2.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const go3 = el('button', 'btn pri');
+  go3.type = 'button';
+  go3.append(icon('check'), el('span', '', '看看會建立哪幾則'));
+  go3.addEventListener('click', async () => {
+    go3.disabled = true;
+    const dry = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_paste', text: area.value });
+    go3.disabled = false;
+    if (!dry || !dry.ok) return say2(false, '沒有成功：' + ((dry && (dry.message || dry.error)) || '未知原因'));
+    if (!dry.count) return say2(false, dry.text);
+    if (!window.confirm(dry.text + String.fromCharCode(10) + String.fromCharCode(10) + '要建立嗎？建好之後可以再編輯。')) return;
+    const made = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_paste', text: area.value, apply: true });
+    if (!made || !made.ok) return say2(false, '沒有成功：' + ((made && (made.message || made.error)) || '未知原因'));
+    say2(true, made.text);
+    dropRowsCache('line_reply');
+    if (done) done();
+  });
+  const close2 = el('button', 'btn quiet');
+  close2.type = 'button';
+  close2.textContent = '關閉';
+  close2.addEventListener('click', () => d.hide());
+  bar2.append(go3, close2);
+  d.body.append(bar2);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+}
 // ── LINE 自動回應 ───────────────────────────────────────
 // 民眾私訊官方帳號、訊息裡有關鍵字就自動回一則。這一頁可以直接看、改、加，
 // 還沒有內容時按一下就把常用的七則建起來。
@@ -6185,7 +6233,74 @@ async function viewLineAuto() {
       rows = await load();
     });
     bar.append(seed);
+
+    // LINE 沒有開放讀取官方帳號後台的自動回應，所以提供「貼過來」
+    const paste = el('button', 'btn quiet');
+    paste.type = 'button';
+    paste.append(icon('doc'), el('span', '', '從 LINE 後台貼過來'));
+    paste.addEventListener('click', () => pasteAutoDrawer(() => load().then((x) => { rows = x; })));
+    bar.append(paste);
   }
+}
+
+// 指令的回覆文案：在抽屜裡直接改，存回「設定與文案」的那一筆
+function lineTextDrawer(t) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', t.cmd + '　回覆內容'));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  d.body.append(hint(t.help || '這是小幫手收到這個指令時回的那一則。'));
+  if ((t.vars || []).length) {
+    const box = el('p', 'hint');
+    box.textContent = '可以用的變數（會自動換成當下的資料）：' + t.vars.map((v) => '{{' + v + '}}').join('、');
+    d.body.append(box);
+  }
+  const area = el('textarea');
+  area.rows = 10;
+  area.value = t.raw || '';
+  area.style.cssText = 'font:inherit;font-size:13.5px;line-height:1.8;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink);width:100%;resize:vertical';
+  d.body.append(area);
+  const now = el('pre');
+  now.style.cssText = 'white-space:pre-wrap;font:inherit;font-size:12.5px;line-height:1.7;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sub);color:var(--muted)';
+  now.textContent = '現在送出去的樣子（變數留白）：' + String.fromCharCode(10) + (t.text || '');
+  d.body.append(now);
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  d.body.append(msg);
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const save = el('button', 'btn pri');
+  save.type = 'button';
+  save.append(icon('check'), el('span', '', '儲存'));
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    const res = await appsScript({ action: 'settingSet', token: sessionStorageToken(), key: t.settingKey, value: area.value });
+    save.disabled = false;
+    msg.hidden = false;
+    if (!res || !res.ok) { msg.className = 'err'; msg.textContent = '沒存成功：' + ((res && (res.message || res.error)) || '未知原因'); return; }
+    msg.className = 'hint';
+    msg.textContent = '存好了，下一次有人輸入 ' + t.cmd + ' 就會用新的內容。';
+  });
+  const reset = el('button', 'btn quiet');
+  reset.type = 'button';
+  reset.append(icon('out'), el('span', '', '回到預設'));
+  reset.addEventListener('click', async () => {
+    if (!window.confirm('要把這段文字清空、回到系統預設的那一份嗎？')) return;
+    const res = await appsScript({ action: 'settingSet', token: sessionStorageToken(), key: t.settingKey, value: '' });
+    msg.hidden = false;
+    msg.className = res && res.ok ? 'hint' : 'err';
+    msg.textContent = res && res.ok ? '已回到預設內容。' : '沒成功：' + ((res && (res.message || res.error)) || '未知原因');
+    if (res && res.ok) viewLine();
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.addEventListener('click', () => d.hide());
+  bar.append(save, reset, close);
+  d.body.append(bar);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
 }
 
 // ── LINE 小幫手 ─────────────────────────────────────────
@@ -6412,10 +6527,29 @@ async function viewLine() {
     const m = /^([^\s　]+)[\s　]+(.*)$/.exec(text.trim());
     return { cmd: m ? m[1] : text.trim(), what: m ? m[2] : '' };
   });
-  cmdBox.append(finTable([
+  const texts = {};
+  (r.commandTexts || []).forEach((t) => (texts[t.cmd] = t));
+  const cmdTable = finTable([
     { label: '指令', get: (x) => x.cmd },
     { label: '做什麼', get: (x) => x.what },
-  ], rows, 'line.cmd'));
+    { label: '回覆內容', get: (x) => (texts[x.cmd] ? (texts[x.cmd].custom ? '改過的文字' : '預設文字') : '系統算出來的（清單、數字）') },
+  ], rows, 'line.cmd2');
+  // 回覆是固定文字的指令：點那一列可以改文案
+  Array.from(cmdTable.querySelectorAll('tbody tr')).forEach((tr, i) => {
+    const x = rows[i];
+    const t = x && texts[x.cmd];
+    const td = el('td');
+    if (t) {
+      const b = el('button', 'btn quiet');
+      b.type = 'button';
+      b.append(icon('rows'), el('span', '', '編輯回覆'));
+      b.addEventListener('click', () => lineTextDrawer(t));
+      td.append(b);
+    }
+    tr.append(td);
+  });
+  cmdTable.querySelector('thead tr').append(el('th', '', ''));
+  cmdBox.append(cmdTable);
   const copyHelp = el('button', 'btn quiet');
   copyHelp.type = 'button';
   copyHelp.append(icon('doc'), el('span', '', '複製指令說明（貼到群組公告）'));
