@@ -6248,13 +6248,13 @@ async function viewLine() {
       }));
     if (rows.length) {
       bindHost.append(finTable([
+        { label: '姓名', get: (x) => (x.title ? x.title + ' ' : '') + x.who },
         { label: '身分', get: (x) => x.kind },
-        { label: '姓名／綽號', get: (x) => (x.title ? x.title + ' ' : '') + x.who },
         { label: 'LINE 名稱', get: (x) => x.lineName },
-        { label: '綁定日期', get: (x) => x.at },
+        { label: '綁定時間', get: (x) => x.at },
         { label: '來源', get: (x) => x.from || '自己在 LINE 綁的' },
         { label: '狀態', get: (x) => x.state },
-      ], rows, 'line.bind'));
+      ], rows, 'line.bind2'));
     } else {
       bindHost.append(el('p', 'hint', '目前還沒有人綁定。（試算表上如果有舊資料，請先到試算表按「搬家（只做一次）→ 匯入 LINE 綁定與紀錄」。）'));
     }
@@ -6264,6 +6264,20 @@ async function viewLine() {
       imp.type = 'button';
       imp.style.marginTop = '8px';
       imp.append(icon('link'), el('span', '', '把志工名冊的 LINE ID 寫進綁定名單'));
+      const names = el('button', 'btn quiet');
+      names.type = 'button';
+      names.style.marginTop = '8px';
+      names.append(icon('user'), el('span', '', '補上空白的 LINE 名稱'));
+      names.addEventListener('click', async () => {
+        names.disabled = true;
+        say(true, '向 LINE 查詢中…');
+        const r2 = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_names' });
+        names.disabled = false;
+        if (!r2 || !r2.ok) return say(false, '沒有成功：' + ((r2 && (r2.message || r2.error)) || '未知原因'));
+        say(true, r2.text);
+        if (r2.filled) { dropRowsCache('line_bind'); viewLine(); }
+      });
+      bindHost.append(names);
       imp.addEventListener('click', async () => {
         imp.disabled = true;
         const dry = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_bind_import' });

@@ -443,11 +443,12 @@ export const objects = [
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['staff'] },
     fields: [
       F('user_id', 'LINE用戶ID', 'text', { ...sec, ...req, from: 'LINE用戶ID' }),
-      F('who', '志工', 'text', { ...stf, ...list, ...req, from: '志工', help: '志工填綽號、理監事填本名' }),
-      F('line_name', 'LINE名稱', 'text', { ...stf, ...list, from: 'LINE名稱' }),
-      F('bound_at', '綁定時間', 'datetime', { ...stf, ...list, from: '綁定時間' }),
+      // 清單的欄位順序就照這裡：姓名 → 身分 → LINE 名稱 → 綁定時間
+      F('who', '姓名', 'text', { ...stf, ...list, ...req, from: '志工', help: '志工填綽號、理監事與會員填本名' }),
       F('kind', '身分', 'select', { ...stf, ...list, from: '身分', options: { items: ['志工', '理監事'], facet: 1 },
         help: '留空＝志工。理監事是用會員編號綁的，另外一組' }),
+      F('line_name', 'LINE名稱', 'text', { ...stf, ...list, from: 'LINE名稱', help: '對方在 LINE 上的顯示名稱；空白的會自動去跟 LINE 問一次（要加過小幫手好友才查得到）' }),
+      F('bound_at', '綁定時間', 'datetime', { ...stf, ...list, from: '綁定時間' }),
     ],
   },
   {
