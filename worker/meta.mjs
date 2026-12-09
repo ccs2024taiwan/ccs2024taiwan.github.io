@@ -319,7 +319,12 @@ export const objects = [
     // 空的（沒有來源、用途）＝還在庫；賣掉或送出去就填上來源、用途、收入。
     id: 'book_copy', label: '書籍庫存', icon: 'cube', sort: 24,
     title_field: 'use', source: 'd1',
-    extras: { sort: { field: 'seq', dir: 'asc' } }, // 清單預設照流水號排
+    // 清單預設照流水號排；儀表板顯示「現在還在庫幾本」而不是建過幾筆
+    // count.blankWhen：舊資料沒填狀態時，來源與用途也空著才算在庫（跟庫存頁的算法一樣）
+    extras: {
+      sort: { field: 'seq', dir: 'asc' },
+      count: { label: '在庫＋預留', unit: '本', field: 'state', values: ['在庫', '預留'], blankWhen: ['source', 'use'] },
+    },
     acl: { list: ['staff', 'board'], read: ['staff', 'board'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('edition', '版次', 'text', { ...stf, ...list, ...req, from: '版次', options: { facet: 1 }, help: '例：二版一刷。原本是銷售紀錄表的工作表名稱' }),

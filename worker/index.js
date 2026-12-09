@@ -472,12 +472,37 @@ async function api(request, env, url) {
     const sync = await env.DB.prepare('SELECT object_id, synced_at, rows, source FROM sync_state').all();
     const syncById = {};
     (sync.results || []).forEach((r) => (syncById[r.object_id] = { at: r.synced_at, rows: r.rows, source: r.source }));
+
+    // 有些資料「有幾筆」跟「現在有幾個」不是同一回事（例如書籍庫存：建了 700 筆，但現在在庫只有 48 本）。
+    // 設定庫可以在 extras.count 描述怎麼算，儀表板就顯示那個數字。
+    const liveById = {};
+    for (const o of mine) {
+      const spec = o.extras && o.extras.count;
+      if (!spec || !spec.field) continue;
+      const okName = (x) => /^[A-Za-z0-9_]+$/.test(String(x || ''));
+      if (!okName(spec.field)) continue;
+      const values = (spec.values || []).map((v) => String(v));
+      if (!values.length) continue;
+      const blanks = (spec.blankWhen || []).filter(okName);
+      const col = (k) => "json_extract(data, '$." + k + "')";
+      const where = [col(spec.field) + ' IN (' + values.map(() => '?').join(',') + ')'];
+      // 舊資料那一欄是空的時候，也可以算進來（條件：blankWhen 列的欄位都空著）
+      if (spec.blankWhen) {
+        where.push('(' + ["COALESCE(" + col(spec.field) + ", '') = ''"]
+          .concat(blanks.map((k) => "COALESCE(" + col(k) + ", '') = ''")).join(' AND ') + ')');
+      }
+      const row = await env.DB.prepare(
+        'SELECT COUNT(*) AS n FROM record WHERE object_id = ? AND deleted_at IS NULL AND (' + where.join(' OR ') + ')'
+      ).bind(o.id, ...values).first();
+      liveById[o.id] = { label: String(spec.label || '現有'), unit: String(spec.unit || '筆'), count: (row && row.n) || 0 };
+    }
     return ok({
       role: role,
       // here=true：正本就在這個資料庫（不需要同步）；false＝還是從試算表鏡像過來的
       objects: mine.map((o) => ({
         id: o.id, label: o.label, icon: o.icon, count: byId[o.id] || 0,
         here: ownedHere(o), sync: syncById[o.id] || null,
+        live: liveById[o.id] || null, // 現在真正有幾個（例如在庫 48 本）
       })),
       totalRecords: Object.keys(byId).reduce((n, k) => n + byId[k], 0),
     });

@@ -354,7 +354,12 @@ function viewDash() {
     const t = el('div', 'tile');
     const k = el('span', 'k');
     k.append(icon(o.icon), el('span', '', o.label));
-    t.append(k, el('span', 'v', String(o.count)), el('span', 's', o.sync ? '同步於 ' + fmtDate(o.sync.at) : o.here ? '正本在這裡' : '尚未同步'));
+    // 有「現在幾個」的（例如書籍庫存＝在庫幾本）就顯示那個，底下再註明總共建過幾筆
+    const main0 = o.live ? o.live.count : o.count;
+    const sub0 = o.live
+      ? o.live.label + '　共 ' + o.count + ' ' + o.live.unit
+      : (o.sync ? '同步於 ' + fmtDate(o.sync.at) : o.here ? '正本在這裡' : '尚未同步');
+    t.append(k, el('span', 'v', String(main0)), el('span', 's', sub0));
     t.addEventListener('click', () => go('o:' + o.id));
     t.style.cursor = 'pointer';
     tiles.append(t);
@@ -386,7 +391,7 @@ function viewDash() {
     ic.style.color = 'var(--faint)';
     wrap.append(ic, el('span', '', o.label));
     first.append(wrap);
-    const count = el('td', 'num mono', String(o.count));
+    const count = el('td', 'num mono', o.live ? o.live.count + '　（共 ' + o.count + '）' : String(o.count));
     const at = el('td', 'mono', o.sync ? fmtDate(o.sync.at) : '—');
     const src = el('td');
     src.append(o.sync ? el('span', 'tag plain', o.sync.source) : el('span', 'tag plain', o.here ? '正本在資料庫' : '尚未同步'));
@@ -3985,6 +3990,9 @@ const ROW_ACTIONS = {
     { label: '產生問卷', icon: 'doc', run: (row) => surveyDrawer(row) },
     { label: '建檔', icon: 'cube', run: (row) => eventFileDrawer(row) },
   ],
+  meeting: [
+    { label: '發送會議通知', icon: 'out', run: (row) => meetingNoticeDrawer(row) },
+  ],
 };
 
 let qrJsReady = null;
@@ -3998,6 +4006,88 @@ function loadQrJs() {
     document.head.append(tag);
   });
   return qrJsReady;
+}
+
+// 會議：發送開會通知（先看預覽，確認了才寄）
+async function meetingNoticeDrawer(row) {
+  const d = ensureDrawer();
+  const data = row.data || {};
+  d.title.replaceChildren(el('span', '', '發送會議通知'));
+  d.body.replaceChildren();
+  d.body.append(hint('會先告訴你要寄給誰、信裡會寫什麼，確認之後才真的寄出。Email 會放密件副本（彼此看不到），通知對象裡有志工就順便推到志工 LINE 群組、有理監事就推到理監事群組。'));
+  const info = el('p', 'hint', '整理中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const ask = (extra) => appsScript(Object.assign({ action: 'adminTool', token: sessionStorageToken(), tool: 'meeting_notice', id: row.id }, extra || {}));
+  const plan = await ask();
+  if (!plan || !plan.ok) {
+    info.className = 'err';
+    info.textContent = '讀不到這場會議：' + ((plan && (plan.message || plan.error)) || '未知原因');
+    return;
+  }
+  info.textContent = plan.name + '　' + plan.when + (plan.place ? '　' + plan.place : '');
+
+  const facts = el('div', 'file-steps');
+  [
+    ['通知對象', plan.audience || '（沒填）'],
+    ['Email', plan.emails + ' 封' + (plan.missing.length ? '（' + plan.missing.length + ' 位沒有 Email）' : '')],
+    ['LINE 群組', plan.groups.length ? plan.groups.join('、') : '沒有可推播的群組'],
+    ['議程', plan.agenda.length ? plan.agenda.length + ' 條（取自會議文件的標題）' : '沒有'],
+    ['寫法', plan.style],
+    ['上次寄出', plan.noticeSent || '還沒寄過'],
+  ].forEach((pair) => {
+    const item = el('div', 'file-step on');
+    item.append(icon('info'), el('b', '', pair[0]), el('span', '', pair[1]));
+    facts.append(item);
+  });
+  d.body.append(facts);
+
+  (plan.warnings || []).forEach((w) => d.body.append(el('p', 'err', '⚠ ' + w)));
+
+  const pre = el('pre');
+  pre.style.cssText = 'white-space:pre-wrap;font:inherit;font-size:13px;background:var(--sub);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0 0;max-height:46vh;overflow:auto';
+  pre.textContent = plan.mailBody;
+  d.body.append(el('p', 'hint', '信件內文預覽：'), pre);
+
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  d.body.append(msg);
+  const say = (good, text) => { msg.hidden = false; msg.className = good ? 'hint' : 'err'; msg.textContent = text; };
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const send = el('button', 'btn pri');
+  send.type = 'button';
+  send.append(icon('out'), el('span', '', '確定寄出'));
+  const copy = el('button', 'btn quiet');
+  copy.type = 'button';
+  copy.append(icon('doc'), el('span', '', '複製 LINE 版'));
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(plan.lineBody); say(true, 'LINE 版已複製，可以直接貼到群組。'); } catch (err) { say(false, '複製不了，請直接選取上面的文字。'); }
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '先不要';
+  close.addEventListener('click', () => d.hide());
+  bar.append(send, copy, close);
+  d.body.append(bar);
+
+  if (!plan.emails && !plan.groups.length) send.disabled = true;
+  send.addEventListener('click', async () => {
+    if (!window.confirm('要寄出「' + plan.name + '」的開會通知嗎？\n\nEmail ' + plan.emails + ' 封' +
+      (plan.groups.length ? '，並推到 ' + plan.groups.join('、') : '') +
+      (plan.noticeSent ? '\n\n⚠ 這場已經在 ' + plan.noticeSent + ' 寄過一次。' : ''))) return;
+    send.disabled = true;
+    say(true, '寄送中…');
+    const done = await ask({ apply: true });
+    if (!done || !done.ok) { send.disabled = false; return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因')); }
+    say(true, done.text);
+    dropRowsCache('meeting');
+    setTimeout(() => { d.hide(); go(current); }, 1500);
+  });
 }
 
 // 滿意度問卷：畫 QR code、存成圖片、印桌卡、結算
