@@ -115,6 +115,7 @@ h1.page{font-family:"Noto Serif TC",serif;font-weight:600;font-size:22px;margin:
 .chip.mem{background:var(--accent-soft);color:var(--accent)}
 
 /* 捲動時固定表頭：表格自己是捲動區（高度上限＝視窗高度減掉上面的標題與篩選），表頭黏在最上面 */
+/* 表格自己是捲動區，表頭黏在它的最上面；實際高度由 console.js 的 fitTables() 照位置算，這裡只是還沒算到時的預設 */
 .tw{overflow:auto;margin:0 -4px;max-height:calc(100dvh - 230px)}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
 th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}

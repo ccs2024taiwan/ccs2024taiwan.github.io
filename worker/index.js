@@ -141,7 +141,8 @@ async function seedMeta(env) {
     o.fields.forEach((f, i) => batch.push(env.DB.prepare(
       'INSERT INTO meta_field (id,object_id,"key",label,type,options,required,is_unique,default_value,validate,privacy,lock_after,show_in_list,sort,help) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     ).bind(o.id + '.' + f.key, o.id, f.key, f.label, f.type,
-      J(f.from ? Object.assign({}, f.options || {}, { from: f.from }) : f.options),
+      // from（試算表欄名）與 only（只有某一類資料才出現的條件）一起放進 options，前端照這個收放欄位
+      J(Object.assign({}, f.options || {}, f.from ? { from: f.from } : {}, f.only ? { only: f.only } : {})),
       f.required ? 1 : 0, f.is_unique ? 1 : 0, f.default_value || null, f.validate || null,
       f.privacy || 'staff', J(f.lock_after), f.show_in_list ? 1 : 0, (i + 1) * 10, f.help || null)));
   });

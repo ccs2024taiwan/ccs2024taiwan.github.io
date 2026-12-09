@@ -201,6 +201,7 @@ let PENDING_COUNT = null;
 
 async function start(me) {
   navWire(); // 手機的選單開關
+  fitWire(); // 清單表頭固定在最上面
   ME = me;
   const [meta, stats, pending] = await Promise.all([db('meta'), db('stats'), db('pending').catch(() => null)]);
   META = meta;
@@ -237,6 +238,36 @@ function navOpen(on) {
   side.classList.toggle('open', show);
   if (scrim) scrim.hidden = !show;
   if (btn) btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+}
+
+// 清單的表頭要黏在最上面：表格自己是捲動區，高度就照它在畫面上的實際位置算到視窗底部。
+// （原本寫死「視窗高度 - 230px」，上面的說明、分頁、篩選一多就不夠，整頁跟著捲，表頭就被捲掉了。）
+function fitTables() {
+  if (document.body.classList.contains('printing')) return;
+  const main = $('main');
+  if (!main) return;
+  main.querySelectorAll('.tw').forEach((tw) => {
+    if (!tw.querySelector('thead')) return;
+    if (tw.closest('.drawer')) return;        // 抽屜裡的小表格不限高
+    if (tw.closest('.sign-sheet')) return;    // 簽到表要整張印出來
+    const top = tw.getBoundingClientRect().top;
+    const space = window.innerHeight - top - 16;
+    tw.style.maxHeight = Math.max(220, Math.round(space)) + 'px';
+  });
+}
+
+// 畫面一換就重算一次（每個頁面都適用，不用一頁一頁改）
+let fitTimer = null;
+function fitTablesSoon() {
+  if (fitTimer) cancelAnimationFrame(fitTimer);
+  fitTimer = requestAnimationFrame(() => { fitTimer = null; fitTables(); });
+}
+function fitWire() {
+  const main = $('main');
+  if (!main) return;
+  new MutationObserver(fitTablesSoon).observe(main, { childList: true, subtree: true });
+  window.addEventListener('resize', fitTablesSoon);
+  main.addEventListener('scroll', fitTablesSoon, { passive: true });
 }
 
 function navWire() {
@@ -1235,11 +1266,23 @@ function openDrawer(obj, row) {
   d.body.scrollTop = 0;
 }
 
+// 設定庫可以說「這個欄位只有某一類資料才出現」（例如團體會員的欄位，個人會員不用看）
+function fieldFits(f, data) {
+  const only = f.only || (f.options && f.options.only);
+  if (!only || !only.field) return true;
+  const v = String((data || {})[only.field] == null ? '' : (data || {})[only.field]);
+  if (only.has && v.indexOf(only.has) === -1) return false;
+  if (only.not && v.indexOf(only.not) !== -1) return false;
+  if (only.values && only.values.indexOf(v) === -1) return false;
+  return true;
+}
+
 function showDetail(obj, row, box) {
   if (!row) return;
   obj.fields.forEach((f) => {
     const value = row.data[f.key];
     if (value == null || value === '') return;
+    if (!fieldFits(f, row.data)) return; // 這一類會員用不到的欄位（例如個人會員不看團體欄位）
     const fld = el('div', 'fld');
     const label = el('label');
     label.append(el('span', '', f.label));
@@ -1299,6 +1342,21 @@ function showDetail(obj, row, box) {
     note.style.marginTop = '18px';
     note.append(icon('info'), el('span', '', '這一種資料的正本還在試算表「' + obj.source.slice(6) + '」，要改請到那裡改，改完會同步過來。'));
     box.append(note);
+  }
+
+  // 清單上每一列的按鈕（例如會員的「連結 LINE」），點開一筆時也放一份
+  const extra = ROW_ACTIONS[obj.id] || [];
+  if (extra.length) {
+    const bar2 = el('div');
+    bar2.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line)';
+    extra.forEach((a) => {
+      const b = el('button', 'btn');
+      b.type = 'button';
+      b.append(icon(a.icon), el('span', '', a.label));
+      b.addEventListener('click', () => a.run(row));
+      bar2.append(b);
+    });
+    box.append(bar2);
   }
 
   const acts = actionsFor(obj.id, row);
@@ -1966,9 +2024,28 @@ function openForm(obj, row, allRows) {
       tip.style.cssText = 'color:var(--muted);font-size:12px;line-height:1.6';
       fld.append(tip);
     }
-    inputs[f.key] = { input: input, field: f, frozen: frozen };
+    inputs[f.key] = { input: input, field: f, frozen: frozen, wrap: fld };
     d.body.append(fld);
   });
+
+  // 只有某一類才出現的欄位：照目前填的值收放，改了（例如把類別改成團體會員）就立刻跟著變
+  const nowData = () => {
+    const out = Object.assign({}, data);
+    Object.keys(inputs).forEach((k) => (out[k] = inputs[k].input.value));
+    return out;
+  };
+  const syncOnly = () => {
+    const snapshot = nowData();
+    Object.keys(inputs).forEach((k) => {
+      const it = inputs[k];
+      it.hidden = !fieldFits(it.field, snapshot);
+      it.wrap.hidden = it.hidden;
+    });
+  };
+  const watched = {};
+  obj.fields.forEach((f2) => { const o4 = f2.only || (f2.options && f2.options.only); if (o4 && o4.field) watched[o4.field] = 1; });
+  Object.keys(watched).forEach((k) => { if (inputs[k]) inputs[k].input.addEventListener('change', syncOnly); });
+  syncOnly();
 
   const msg = el('p', 'err');
   msg.hidden = true;
@@ -1991,6 +2068,7 @@ function openForm(obj, row, allRows) {
     Object.keys(inputs).forEach((key) => {
       const it = inputs[key];
       if (it.frozen) return;
+      if (it.hidden) return; // 這一類用不到的欄位：不送出，原本的值也不會被清掉
       let value = it.input.value;
       // 設定庫說這一欄要補零到幾位（例如收據序號 pad: 6）：打 143 就存成 000143
       const f = obj.fields.find((x) => x.key === key);
@@ -3993,6 +4071,9 @@ const ROW_ACTIONS = {
   meeting: [
     { label: '發送會議通知', icon: 'out', run: (row) => meetingNoticeDrawer(row) },
   ],
+  member: [
+    { label: '連結 LINE', icon: 'link', run: (row) => memberLineDrawer(row) },
+  ],
 };
 
 let qrJsReady = null;
@@ -4006,6 +4087,95 @@ function loadQrJs() {
     document.head.append(tag);
   });
   return qrJsReady;
+}
+
+// 會員：連結 LINE（看綁定狀況、給綁定指令、解除綁定）
+async function memberLineDrawer(row) {
+  const d = ensureDrawer();
+  const data = row.data || {};
+  const who = String(data.name || data.group_name || row.title || '').trim();
+  d.title.replaceChildren(el('span', '', '連結 LINE　' + who));
+  d.body.replaceChildren();
+  const info = el('p', 'hint', '查詢中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const ask = (tool, extra) => appsScript(Object.assign({ action: 'adminTool', token: sessionStorageToken(), tool: tool }, extra || {}));
+  const r = await ask('line_member', { id: data.id });
+  if (!r || !r.ok) {
+    info.className = 'err';
+    info.textContent = '查不到：' + ((r && (r.message || r.error)) || '未知原因');
+    return;
+  }
+  info.textContent = r.text;
+
+  const facts = el('div', 'file-steps');
+  [
+    ['會員編號', r.memberId],
+    ['理監事職稱', r.officer || '（不是理監事）'],
+    ['也是志工', r.volunteer || '（不是志工）'],
+  ].forEach((pair) => {
+    const item = el('div', 'file-step' + (pair[1] && pair[1].indexOf('（') !== 0 ? ' on' : ''));
+    item.append(icon('info'), el('b', '', pair[0]), el('span', '', pair[1]));
+    facts.append(item);
+  });
+  d.body.append(facts);
+
+  if ((r.bindings || []).length) {
+    const t = finTable([
+      { label: '身分', get: (b) => b.kind },
+      { label: 'LINE 名稱', get: (b) => b.lineName || '（沒有）' },
+      { label: '綁定日期', get: (b) => b.at },
+      { label: '來源', get: (b) => b.from + (b.usable ? '' : '（填的不是 LINE 用戶 ID，機器人認不得）') },
+    ], r.bindings, 'member.line');
+    d.body.append(t);
+  }
+
+  d.body.append(hint(r.howto));
+  const cmd = el('pre');
+  cmd.style.cssText = 'font:inherit;font-size:15px;font-weight:600;letter-spacing:1px;margin:8px 0 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--sub);text-align:center';
+  cmd.textContent = r.command;
+  d.body.append(cmd);
+
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  d.body.append(msg);
+  const say = (good, text) => { msg.hidden = false; msg.className = good ? 'hint' : 'err'; msg.textContent = text; };
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const copy = el('button', 'btn pri');
+  copy.type = 'button';
+  copy.append(icon('doc'), el('span', '', '複製綁定指令'));
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(r.command); say(true, '已複製，貼給本人請他私訊小幫手就可以。'); } catch (err) { say(false, '複製不了，請直接選取上面那一行。'); }
+  });
+  bar.append(copy);
+  if (r.lineUrl) {
+    const open = el('button', 'btn quiet');
+    open.type = 'button';
+    open.append(icon('link'), el('span', '', '開官方帳號'));
+    open.addEventListener('click', () => window.open(r.lineUrl, '_blank'));
+    bar.append(open);
+  }
+  (r.bindings || []).forEach((b) => {
+    const off = el('button', 'btn quiet');
+    off.type = 'button';
+    off.append(icon('out'), el('span', '', '解除' + b.kind + '綁定'));
+    off.addEventListener('click', async () => {
+      if (!window.confirm('要解除 ' + b.who + ' 的「' + b.kind + '」綁定嗎？對方下次用指令時要重新綁定。')) return;
+      off.disabled = true;
+      const done = await ask('line_unbind', { who: b.who, kind: b.kind === '志工' ? '' : b.kind });
+      off.disabled = false;
+      if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+      say(true, done.text);
+      dropRowsCache('line_bind');
+    });
+    bar.append(off);
+  });
+  d.body.append(bar);
 }
 
 // 會議：發送開會通知（先看預覽，確認了才寄）
@@ -5325,6 +5495,49 @@ async function viewTools() {
   });
   teamBar.append(teamCheck, teamApply, teamOut);
 
+  // 會籍到期日對照繳費紀錄
+  const untilBar = card('校正會籍到期日',
+    '到期日應該是「最後繳清的那個年度」12/31：繳過常年會費就是最後繳的那一年，只有入會還沒繳過就是入會那一年。還沒繳今年會費的人，到期日要停在去年底，催繳名單與會員專區才看得出來。按「先看看」會列出對不起來的人。');
+  const untilCheck = el('button', 'btn');
+  untilCheck.type = 'button';
+  untilCheck.append(icon('find'), el('span', '', '先看看'));
+  const untilApply = el('button', 'btn pri');
+  untilApply.type = 'button';
+  untilApply.disabled = true;
+  untilApply.append(icon('check'), el('span', '', '寫進會員資料'));
+  const untilOut = el('div');
+  untilOut.style.cssText = 'width:100%';
+  const showUntil = (r) => {
+    untilOut.replaceChildren();
+    untilOut.append(el('p', 'hint', r.text));
+    if ((r.rows || []).length) {
+      untilOut.append(finTable([
+        { label: '會員編號', get: (x) => x.memberId },
+        { label: '姓名／名稱', get: (x) => x.name },
+        { label: '類別', get: (x) => x.type },
+        { label: '現在的到期日', get: (x) => x.from },
+        { label: '應該是', get: (x) => x.to || '（清空）' },
+        { label: '依據', get: (x) => x.why },
+      ], r.rows, 'member.until'));
+    }
+  };
+  untilCheck.addEventListener('click', async () => {
+    const r = await run({ tool: 'member_until', apply: false }, untilCheck);
+    if (!r) return;
+    showUntil(r);
+    untilApply.disabled = !r.count;
+    say(true, r.text + (r.count ? '（還沒寫入）' : ''));
+  });
+  untilApply.addEventListener('click', async () => {
+    if (!window.confirm('要照繳費紀錄更正這些人的會籍到期日嗎？（只改到期日，不動其他欄位）')) return;
+    const r = await run({ tool: 'member_until', apply: true }, untilApply);
+    if (!r) return;
+    showUntil(r);
+    untilApply.disabled = true;
+    say(true, r.text);
+  });
+  untilBar.append(untilCheck, untilApply, untilOut);
+
   // 停權 → 退出
   const quitBar = card('把停權會員改成「退出」',
     '每年 2 月 1 日系統會把到期沒繳會費的會員標成「停權」。一直沒補繳的就視同退出：按下去會把狀態改成「退出」，他們不再列入官網的地區統計、不會收到催繳、也不能登入，但資料與繳費紀錄都留著（會計要追溯）。');
@@ -5679,30 +5892,54 @@ async function viewLine() {
     const title = el('h2', '', '誰綁定了小幫手');
     title.style.cssText = 'font-size:15px;margin:20px 0 8px';
     bindHost.append(title, hint('志工私訊小幫手「#綁定 綽號 手機末三碼」；理監事用「#綁定 會員編號 手機末三碼」（例：#綁定 B00014 678），兩種名單分開比對。退出的志工與卸任的理監事會自動失效。'));
-    const live = {};
-    ((status && status.bindings) || []).forEach((b) => (live[b.kind + '｜' + b.who] = b));
-    const rows = bindRows.map((b) => {
-      const kind = String(b.kind || '').trim() || '志工';
-      const who = String(b.who || '').trim();
-      const hit = live[kind + '｜' + who];
-      return {
-        kind: kind, who: who, title: hit ? hit.title : '',
+    // Apps Script 回來之後用它那份（含志工名冊裡填了 LINE ID 的人）；還沒回來就先用資料庫這份
+    const rows = (status && (status.bindings || []).length)
+      ? status.bindings.map((b) => ({
+        kind: b.kind, who: b.who, title: b.title || '',
+        lineName: b.lineName || '',
+        at: b.at || '',
+        from: b.from || '',
+        state: (b.usable === false ? '填的不是 LINE 用戶 ID' : b.active ? '有效' : b.kind === '理監事' ? '已失效（已卸任）' : '已失效（非現任志工）'),
+      }))
+      : bindRows.map((b) => ({
+        kind: String(b.kind || '').trim() || '志工',
+        who: String(b.who || '').trim(), title: '',
         lineName: String(b.line_name || '').trim(),
         at: String(b.bound_at || '').slice(0, 10),
-        state: hit ? (hit.active ? '有效' : kind === '理監事' ? '已失效（已卸任）' : '已失效（非現任志工）')
-          : (status ? '名冊裡找不到這個人' : '確認中…'),
-      };
-    });
+        from: '', state: '確認中…',
+      }));
     if (rows.length) {
       bindHost.append(finTable([
         { label: '身分', get: (x) => x.kind },
         { label: '姓名／綽號', get: (x) => (x.title ? x.title + ' ' : '') + x.who },
         { label: 'LINE 名稱', get: (x) => x.lineName },
         { label: '綁定日期', get: (x) => x.at },
+        { label: '來源', get: (x) => x.from || '自己在 LINE 綁的' },
         { label: '狀態', get: (x) => x.state },
       ], rows, 'line.bind'));
     } else {
       bindHost.append(el('p', 'hint', '目前還沒有人綁定。（試算表上如果有舊資料，請先到試算表按「搬家（只做一次）→ 匯入 LINE 綁定與紀錄」。）'));
+    }
+    // 志工頁填了 LINE ID 但還沒寫進綁定名單的，一鍵補進去
+    if (status) {
+      const imp = el('button', 'btn quiet');
+      imp.type = 'button';
+      imp.style.marginTop = '8px';
+      imp.append(icon('link'), el('span', '', '把志工名冊的 LINE ID 寫進綁定名單'));
+      imp.addEventListener('click', async () => {
+        imp.disabled = true;
+        const dry = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_bind_import' });
+        if (!dry || !dry.ok) { imp.disabled = false; return say(false, '沒有成功：' + ((dry && (dry.message || dry.error)) || '未知原因')); }
+        if (!dry.count) { imp.disabled = false; return say(true, dry.text); }
+        if (!window.confirm(dry.text + String.fromCharCode(10) + String.fromCharCode(10) + '要寫進去嗎？')) { imp.disabled = false; return; }
+        const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_bind_import', apply: true });
+        imp.disabled = false;
+        if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+        say(true, done.text);
+        dropRowsCache('line_bind');
+        viewLine();
+      });
+      bindHost.append(imp);
     }
     if (status && (status.unbound || []).length) {
       bindHost.append(el('p', 'hint', '還沒綁定的現任志工（' + status.unbound.length + ' 位）：' + status.unbound.join('、')));
@@ -5780,6 +6017,23 @@ async function viewLine() {
     });
     bar.append(b);
   };
+  // 自動回應：第一次用的人按這顆就有一組常用的，之後到「自動回應」那一頁自己改
+  const seedBtn = el('button', 'btn quiet');
+  seedBtn.type = 'button';
+  seedBtn.append(icon('mic'), el('span', '', '建立常用自動回應'));
+  seedBtn.addEventListener('click', async () => {
+    seedBtn.disabled = true;
+    const dry = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_seed' });
+    if (!dry || !dry.ok) { seedBtn.disabled = false; return say(false, '沒有成功：' + ((dry && (dry.message || dry.error)) || '未知原因')); }
+    if (!dry.count) { seedBtn.disabled = false; return say(true, dry.text); }
+    if (!window.confirm(dry.text + String.fromCharCode(10) + String.fromCharCode(10) + '要建立嗎？建立之後可以到「LINE 小幫手 → 自動回應」改內容。')) { seedBtn.disabled = false; return; }
+    const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_seed', apply: true });
+    seedBtn.disabled = false;
+    if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+    say(true, done.text);
+    dropRowsCache('line_reply');
+  });
+  bar.append(seedBtn);
   send('test', '傳測試訊息到群組', '要傳一則測試訊息到志工群組嗎？');
   send('weekly', '現在發進度週報', '要現在把各任務的進度週報發到志工群組嗎？（平常是每週自動發一次）');
   if (r.webhook) {
