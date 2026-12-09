@@ -4121,6 +4121,7 @@ async function memberLineDrawer(row) {
     ['會員編號', r.memberId],
     ['理監事職稱', r.officer || '（不是理監事）'],
     ['也是志工', r.volunteer || '（不是志工）'],
+    ['LINE ID', r.lineId ? (r.lineId.slice(0, 10) + '…' + (r.lineIdOk ? '' : '（格式不對，要 U 開頭 32 碼）')) : '（還沒填）'],
   ].forEach((pair) => {
     const item = el('div', 'file-step' + (pair[1] && pair[1].indexOf('（') !== 0 ? ' on' : ''));
     item.append(icon('info'), el('b', '', pair[0]), el('span', '', pair[1]));

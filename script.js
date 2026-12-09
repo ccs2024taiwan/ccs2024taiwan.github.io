@@ -727,8 +727,8 @@ if (orgTeamsBox) {
     return true;
   };
 
-  // 資料庫還沒有資料時（志工名冊的「組別」還沒填、或還沒按同步）先顯示這份名單，
-  // 一旦志工名冊填好組別並同步，上面那段就會自動改用即時資料。
+  // 最後的退路：資料庫與 Apps Script 都讀不到時才用這份（舊網頁上的本名清單）。
+  // 正常情況會顯示志工名冊裡的綽號，不會用到這份。
   const ORG_TEAMS_FALLBACK = [
     { team: '公關組', role: '組長', nickname: '楊小宜' }, { team: '公關組', role: '組員', nickname: '張菱芳' },
     { team: '活動組', role: '組長', nickname: '林冠伍' }, { team: '活動組', role: '組員', nickname: '蘇柏丞' },
@@ -739,8 +739,16 @@ if (orgTeamsBox) {
     { team: '總務組', role: '組員', nickname: '林佩瑾' }, { team: '總務組', role: '組員', nickname: '王智謙' },
   ];
 
-  dbList('public_team').then((rows) => {
+  // 1. 先用資料庫的（最快）2. 沒有就跟 Apps Script 要即時的（兩邊都是綽號）
+  // 3. 都讀不到才用上面那份舊名單墊著，至少不要開天窗
+  dbList('public_team').then(async (rows) => {
     if (paintTeams(rows)) return;
+    try {
+      const live = await api({ action: 'orgTeams' });
+      if (live && live.ok && paintTeams(live.teams)) return;
+    } catch (err) {
+      // 連不上就往下用舊名單
+    }
     if (paintTeams(ORG_TEAMS_FALLBACK)) return;
     const note = document.createElement('p');
     note.className = 'org-team-note';

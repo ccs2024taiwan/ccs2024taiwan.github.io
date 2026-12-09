@@ -30,6 +30,9 @@ export const objects = [
       F('phone', '手機', 'phone', { ...sec, from: 'phone', options: { contact: 1 }, help: '登入時比對末三碼。只有管理台看得到完整號碼，官網的公開名單與會員專區一律不回傳' }),
       F('email', 'Email', 'email', { ...stf, from: 'email', options: { contact: 1 } }),
       F('line_name', 'LINE 顯示名稱', 'text', { ...stf, from: 'line_name' }),
+      // LINE 用戶 ID（U 開頭 32 碼）。填了小幫手就認得這位會員：理監事群組的指令、個別通知都靠這個。
+      F('line_id', 'LINE ID', 'text', { ...stf, from: 'line_id',
+        help: '在「連結 LINE」那裡看得到怎麼取得；本人私訊小幫手「#綁定 會員編號 手機末三碼」也會自動填上' }),
       // 填了職稱就算現任理監事：理監事群組的 LINE 指令、開會通知的收件對象都看這一欄
       F('officer', '理監事職稱', 'select', { ...stf, ...list, from: 'officer',
         options: { items: ['理事長', '副理事長', '常務理事', '理事', '常務監事', '監事', '候補理事', '候補監事', '秘書長'], facet: 1 },
