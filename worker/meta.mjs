@@ -298,6 +298,9 @@ export const objects = [
       F('spent', '消費日期', 'date', { ...stf, ...list, from: '消費日期' }),
       F('who', '志工', 'text', { ...stf, ...list, from: '志工' }),
       F('task', '任務名稱', 'text', { ...stf, ...list, from: '任務名稱' }),
+      // 這一單算哪一組的。秘書長代請時填這裡；留白就照任務的主辦組、再照請款人的志工組別推。
+      F('team', '組別', 'select', { ...stf, ...list, from: '組別', options: { items: ['公關組', '活動組', '教務組', '文書組', '總務組'], facet: 1 },
+        help: '留白＝系統照任務的主辦組或請款人的組別自己推；推錯了就在這裡指定' }),
       F('name', '品名', 'text', { ...stf, ...list, ...req, from: '品名' }),
       F('unit', '單價', 'money', { ...stf, from: '單價' }),
       F('qty', '數量', 'number', { ...stf, from: '數量' }),
@@ -623,6 +626,8 @@ export const objects = [
       F('start', '開始日期', 'date', { ...stf, ...list, from: '開始日期' }),
       F('end', '結束日期', 'date', { ...stf, ...list, from: '結束日期' }),
       F('lead', '召集人', 'text', { ...stf, ...list, from: '召集人' }),
+      F('team', '主辦組', 'select', { ...stf, ...list, from: '主辦組', options: { items: ['公關組', '活動組', '教務組', '文書組', '總務組'], facet: 1 },
+        help: '這個任務是哪一組辦的。填了之後，掛在這個任務下的請款單就會歸到這一組（各組請款總表用）' }),
       F('status', '狀態', 'select', { ...stf, ...list, from: '狀態', options: { items: ['籌備中', '招募中', '進行中', '完成', '取消'] } }),
       F('need', '所需人數', 'number', { ...stf, from: '所需人數' }),
       F('points', '積分', 'text', { ...stf, from: '積分' }),
@@ -830,6 +835,7 @@ export const menus = [
   { id: 'fin_income', area: 'admin', parent_id: 'g_money', label: '收入登錄', icon: 'coin', kind: 'page', target: 'pay_in', sort: 44, roles: ['staff', 'admin'] },
   { id: 'fin_claim_items', area: 'admin', parent_id: 'g_money', label: '請款品項（決算用）', icon: 'rows', kind: 'object', target: 'claim_item', sort: 43, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_dues_remind', area: 'admin', parent_id: 'g_money', label: '會費催繳', icon: 'coin', kind: 'page', target: 'dues_remind', sort: 45, roles: ['staff', 'admin'] },
+  { id: 'fin_claim_teams', area: 'admin', parent_id: 'g_money', label: '各組請款總表', icon: 'rows', kind: 'page', target: 'claim_teams', sort: 46, roles: ['staff', 'admin'] },
   { id: 'fin_dues', area: 'admin', parent_id: 'g_money', label: '會費繳納', icon: 'coin', kind: 'object', target: 'dues', sort: 44, roles: ['staff', 'admin'] },
   { id: 'fin_journal', area: 'admin', parent_id: 'g_money', label: '日記帳', icon: 'book', kind: 'object', target: 'journal', sort: 45, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_statement', area: 'admin', parent_id: 'g_money', label: '收支表', icon: 'book', kind: 'page', target: 'statement', sort: 46, roles: ['staff', 'admin', 'board'] },
@@ -886,6 +892,7 @@ export const settings = [
   { key: '簽核門檻', group: '會籍規則', type: 'number', value: '10000', help: '撥款金額超過這個數字要加理事長簽核。' },
   { key: '潛在會員保存年限', group: '一般', type: 'number', value: '3', help: '最後一次互動起算幾年；到期系統提醒，不自動刪。' },
   { key: '會費繳費截止日', group: '會籍規則', type: 'text', value: '01-31', help: '逾期次日自動標示停權。' },
+  { key: '年度請款截止日', group: '一般', type: 'text', value: '12-20', help: '各組請款提醒用的截止日（可填 12-20 或 2026-12-20）。留白＝該年度 12/31。' },
 ];
 
 export const lineCommands = [

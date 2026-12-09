@@ -357,6 +357,7 @@ function go(key) {
   if (key === 'signups') return viewSignups();
   if (key === 'event_sheet') return viewSignups(); // 舊的「簽到表」頁面併進報名名單了
   if (key === 'claim_review') return viewClaimReview();
+  if (key === 'claim_teams') return viewClaimTeams();
   if (key === 'recon_report') return viewReconReport();
   if (key === 'receipts') return viewReceipts();
   if (key === 'tools') return viewTools();
@@ -4950,6 +4951,184 @@ function walkInForm(e, regRows, done) {
   d.scrim.classList.add('on');
   d.drawer.classList.add('on');
   d.body.scrollTop = 0;
+}
+
+// ── 各組請款總表 ───────────────────────────────────────
+// 提醒各組「今年度的費用記得送出來」用的。按請款人的志工組別歸組，
+// 每一組可以展開看誰在什麼時候送了哪一單，也可以一鍵把提醒推到志工 LINE 群組。
+const TEAM_NAMES = ['公關組', '活動組', '教務組', '文書組', '總務組'];
+
+async function viewClaimTeams() {
+  $('crumb').textContent = '財務 › 各組請款總表';
+  const main = $('main');
+  main.replaceChildren();
+  const head = el('div', 'head');
+  const box = el('div');
+  const info = el('p', '', '讀取中…');
+  box.append(el('h1', 'page', '各組請款總表'), info);
+  head.append(box, el('span', 'sp'));
+  main.append(head);
+  const sheet = el('div', 'sheet');
+  sheet.style.borderRadius = 'var(--r)';
+  main.append(sheet);
+  sheet.append(hint('按「請款人」在志工名冊裡的組別歸組；名冊上沒有組別的歸到「未分組」。年度看送出時間。還沒送出的單系統看不到，所以這一頁是「已經送出來的」狀況——拿來提醒誰還沒送最準。截止日可以在「設定與文案 → 年度請款截止日」改。'));
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px';
+  const out = el('p', 'hint');
+  out.hidden = true;
+  const body = el('div');
+  sheet.append(bar, out, body);
+  const say = (good, text) => { out.hidden = false; out.className = good ? 'hint' : 'err'; out.textContent = text; };
+
+  const yearPick = el('select');
+  yearPick.style.cssText = 'font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink)';
+  const thisYear = new Date().getFullYear();
+  for (let y = thisYear; y >= thisYear - 3; y--) {
+    const o = el('option', '', y + '（民國 ' + (y - 1911) + ' 年度）');
+    o.value = String(y);
+    yearPick.append(o);
+  }
+  const label = el('span', '', '年度：');
+  label.style.cssText = 'font-size:12.5px;color:var(--muted)';
+  bar.append(label, yearPick);
+
+  const pushBtn = el('button', 'btn pri');
+  pushBtn.type = 'button';
+  pushBtn.append(icon('out'), el('span', '', '推播提醒到志工群組'));
+  const copyBtn = el('button', 'btn quiet');
+  copyBtn.type = 'button';
+  copyBtn.append(icon('doc'), el('span', '', '複製全部提醒文字'));
+  bar.append(pushBtn, copyBtn);
+
+  let report = null;
+
+  const paint = () => {
+    body.replaceChildren();
+    if (!report) return;
+    info.textContent = report.text + '　截止日：' + report.deadline;
+    const tiles = el('div', 'tiles');
+    [['送出單數', report.totals.claims + ' 單'], ['合計', nt(report.totals.total) + ' 元'],
+      ['已撥款', nt(report.totals.paid) + ' 元'], ['待撥款', nt(report.totals.approved) + ' 元'],
+      ['待審核', nt(report.totals.pending) + ' 元']].forEach((pair) => {
+      const t = el('div', 'tile');
+      t.append(el('span', 'k', pair[0]), el('span', 'v', pair[1]));
+      tiles.append(t);
+    });
+    body.append(tiles);
+
+    report.teams.forEach((t) => {
+      const wrap = el('div');
+      wrap.style.cssText = 'border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px';
+      const title = el('div');
+      title.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;align-items:baseline';
+      const name = el('strong', '', t.team);
+      name.style.fontSize = '15px';
+      const sum = el('span', '', t.claims
+        ? t.claims + ' 單　' + nt(t.total) + ' 元　（已撥款 ' + nt(t.paid) + '／待撥款 ' + nt(t.approved) + '／待審核 ' + nt(t.pending) + '）'
+        : '今年度還沒有人送單');
+      sum.style.cssText = 'font-size:13px;color:var(--muted)';
+      title.append(name, sum);
+      if (!t.claims) title.append(el('span', 'tag warn', '要提醒'));
+      else if (t.pendingCount) title.append(el('span', 'tag info', '有 ' + t.pendingCount + ' 單等我審'));
+      wrap.append(title);
+      if (t.last) wrap.append(el('p', 'hint', '最後一次送單：' + t.last + '　送過單的人：' + t.people.join('、')));
+
+      if (t.rows.length) {
+        const table = finTable([
+          { label: '請款單號', get: (x) => x.id },
+          { label: '請款人', get: (x) => x.who },
+          { label: '送出日期', get: (x) => x.submitted },
+          { label: '任務', get: (x) => x.tasks },
+          { label: '品項', get: (x) => x.items + ' 項', right: true },
+          { label: '金額', get: (x) => nt(x.total), right: true },
+          { label: '狀態', get: (x) => x.status },
+          { label: '撥款日', get: (x) => x.paidOn },
+          { label: '怎麼歸組的', get: (x) => x.basis || '' },
+        ], t.rows, 'claim.team');
+        // 歸錯組的直接在那一列改（改完就記在那一單上，以後都照改過的算）
+        Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
+          const x = t.rows[i];
+          if (!x) return;
+          const td = el('td');
+          const pick = el('select');
+          pick.style.cssText = 'font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:7px;background:var(--sub);color:var(--ink)';
+          ['（照系統推的）'].concat(TEAM_NAMES).forEach((name, n) => {
+            const o = el('option', '', name);
+            o.value = n ? name : '';
+            if (n && name === t.team && String(x.basis || '').indexOf('指定') === 0) o.selected = true;
+            pick.append(o);
+          });
+          pick.addEventListener('change', async () => {
+            pick.disabled = true;
+            const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_set_team', id: x.id, team: pick.value });
+            pick.disabled = false;
+            if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+            say(true, done.text);
+            await load();
+          });
+          td.append(pick);
+          tr.append(td);
+        });
+        const th = el('th', '', '改歸哪一組');
+        table.querySelector('thead tr').append(th);
+        wrap.append(table);
+      }
+
+      const row = el('div');
+      row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:10px';
+      const copy = el('button', 'btn quiet');
+      copy.type = 'button';
+      copy.append(icon('doc'), el('span', '', '複製這一組的提醒'));
+      copy.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(t.message); say(true, t.team + '的提醒文字已複製，可以貼到群組或私訊組長。'); } catch (err) { say(false, '複製不了，請直接選取下面的文字。'); }
+      });
+      const push = el('button', 'btn');
+      push.type = 'button';
+      push.append(icon('out'), el('span', '', '只推這一組'));
+      push.addEventListener('click', () => doPush([t.team]));
+      row.append(copy, push);
+      wrap.append(row);
+
+      const pre = el('pre');
+      pre.style.cssText = 'white-space:pre-wrap;font:inherit;font-size:12.5px;line-height:1.7;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sub);color:var(--muted)';
+      pre.textContent = t.message;
+      wrap.append(pre);
+      body.append(wrap);
+    });
+  };
+
+  const doPush = async (teams) => {
+    if (!report) return;
+    const who = teams && teams.length ? teams.join('、') : '全部五組';
+    if (!window.confirm('要把「' + report.roc + ' 年度請款提醒」發到志工 LINE 群組嗎？\n\n內容：' + who + '\n群組裡所有志工都看得到各組的單數與金額。')) return;
+    pushBtn.disabled = true;
+    say(true, '推播中…');
+    const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_teams_push', year: report.year, teams: teams || [] });
+    pushBtn.disabled = false;
+    if (!r || !r.ok) return say(false, '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+    say(true, r.text);
+  };
+  pushBtn.addEventListener('click', () => doPush([]));
+  copyBtn.addEventListener('click', async () => {
+    if (!report) return;
+    const all = report.teams.map((t) => t.message).join('\n\n───────────\n');
+    try { await navigator.clipboard.writeText(all); say(true, '五組的提醒文字都複製好了。'); } catch (err) { say(false, '複製不了，請直接選取畫面上的文字。'); }
+  });
+
+  const load = async () => {
+    body.replaceChildren(el('p', 'hint', '整理中…'));
+    const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_teams', year: Number(yearPick.value) });
+    if (!r || !r.ok) {
+      report = null;
+      body.replaceChildren(el('p', 'err', '讀不到請款紀錄：' + ((r && (r.message || r.error)) || '未知原因')));
+      return;
+    }
+    report = r;
+    paint();
+  };
+  yearPick.addEventListener('change', load);
+  await load();
 }
 
 // ── 請款審核與撥款 ──────────────────────────────────────
