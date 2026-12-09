@@ -727,8 +727,21 @@ if (orgTeamsBox) {
     return true;
   };
 
+  // 資料庫還沒有資料時（志工名冊的「組別」還沒填、或還沒按同步）先顯示這份名單，
+  // 一旦志工名冊填好組別並同步，上面那段就會自動改用即時資料。
+  const ORG_TEAMS_FALLBACK = [
+    { team: '公關組', role: '組長', nickname: '楊小宜' }, { team: '公關組', role: '組員', nickname: '張菱芳' },
+    { team: '活動組', role: '組長', nickname: '林冠伍' }, { team: '活動組', role: '組員', nickname: '蘇柏丞' },
+    { team: '活動組', role: '組員', nickname: '莊晴全' }, { team: '活動組', role: '組員', nickname: '廖凱宏' },
+    { team: '活動組', role: '組員', nickname: '施秉豪' },
+    { team: '教務組', role: '組長', nickname: '蘇暐仁' }, { team: '教務組', role: '組員', nickname: '陳宜婷' },
+    { team: '文書組', role: '組長', nickname: '盧佳俐' }, { team: '文書組', role: '組員', nickname: '林長弘' },
+    { team: '總務組', role: '組員', nickname: '林佩瑾' }, { team: '總務組', role: '組員', nickname: '王智謙' },
+  ];
+
   dbList('public_team').then((rows) => {
     if (paintTeams(rows)) return;
+    if (paintTeams(ORG_TEAMS_FALLBACK)) return;
     const note = document.createElement('p');
     note.className = 'org-team-note';
     note.textContent = '各組名單整理中，稍後再看看；想加入我們可以到「加入志工」。';
