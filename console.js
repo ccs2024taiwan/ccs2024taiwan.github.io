@@ -1248,21 +1248,24 @@ function ensureDrawer() {
   const close = el('button', 'btn quiet');
   close.type = 'button';
   close.textContent = '關閉';
+  // 上方「關閉」旁邊的按鈕區（編輯、刪除就放這裡，不用捲到最底下）
+  const tools = el('div', 'top-tools');
   const body = el('div', 'body');
-  top.append(title, close);
+  top.append(title, tools, close);
   drawer.append(top, body);
   document.body.append(scrim, drawer);
   const hide = () => { scrim.classList.remove('on'); drawer.classList.remove('on'); };
   scrim.addEventListener('click', hide);
   close.addEventListener('click', hide);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
-  drawerEls = { scrim, drawer, title, body, hide };
+  drawerEls = { scrim, drawer, title, tools, body, hide };
   return drawerEls;
 }
 
 function openDrawer(obj, row) {
   const d = ensureDrawer();
   d.title.replaceChildren(el('span', '', String(row.title || row.id)));
+  d.tools.replaceChildren();
   d.body.replaceChildren();
   showDetail(obj, row, d.body);
   d.scrim.classList.add('on');
@@ -1324,10 +1327,12 @@ function showDetail(obj, row, box) {
     fld.append(label, v);
     box.append(fld);
   });
-  // 編輯與刪除：正本已經在 D1、而且我有權限才會出現
+  // 編輯與刪除：正本已經在 D1、而且我有權限才會出現。放在抽屜最上面「關閉」旁邊，不用捲到最底下。
+  const drawer = drawerEls;
   if (canEdit(obj)) {
-    const bar0 = el('div');
-    bar0.style.cssText = 'display:flex;gap:8px;margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line)';
+    const host = drawer && drawer.tools && drawer.body.contains(box) ? drawer.tools : null;
+    const bar0 = host || el('div');
+    if (!host) bar0.style.cssText = 'display:flex;gap:8px;margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line)';
     const editBtn = el('button', 'btn');
     editBtn.type = 'button';
     editBtn.append(icon('rows'), el('span', '', '編輯'));
@@ -1340,7 +1345,7 @@ function showDetail(obj, row, box) {
       delBtn.addEventListener('click', () => removeRecord(obj, row));
       bar0.append(delBtn);
     }
-    box.append(bar0);
+    if (!host) box.append(bar0);
   } else if (obj.source && obj.source.indexOf('sheet:') === 0) {
     const note = el('p', 'hint');
     note.style.marginTop = '18px';
