@@ -1440,6 +1440,46 @@ if (volunteerLoginForm) {
     loginBox.hidden = true;
     board.hidden = false;
     document.body.classList.add('volunteer-in');
+    loadClaimTeam();
+  };
+
+  // 我這一組今年度的請款進度（請款申請那一塊的下半部）
+  const loadClaimTeam = async () => {
+    const panel = document.getElementById('claimTeamPanel');
+    const saved2 = getV();
+    if (!panel || !saved2) return;
+    const result = await api({ action: 'claimTeamMine', token: saved2.token });
+    if (!result || !result.ok) return;
+    panel.hidden = false;
+    document.getElementById('claimTeamTitle').textContent = result.team ? `${result.team}　${result.roc} 年度請款進度` : '我的請款紀錄';
+    document.getElementById('claimTeamNote').textContent = result.text;
+    const stats = document.getElementById('claimTeamStats');
+    const sum = result.summary;
+    const money = (n) => (Math.round(Number(n) || 0)).toLocaleString('zh-TW');
+    stats.replaceChildren(
+      ...(sum
+        ? [['送出單數', `${sum.claims}`], ['合計', `${money(sum.total)} 元`], ['已撥款', `${money(sum.paid)} 元`], ['待撥款', `${money(sum.approved)} 元`], ['審核中', `${money(sum.pending)} 元`]]
+        : [['我的單數', `${result.mine.length}`]]
+      ).map(([label, value]) => {
+        const item = el('div', 'stat-item');
+        item.append(el('strong', '', value), el('span', '', label));
+        return item;
+      })
+    );
+    const list = result.team ? result.rows : result.mine;
+    const body2 = document.getElementById('claimTeamRows');
+    body2.replaceChildren(
+      ...(list.length ? list : [null]).map((x) => {
+        const row = el('tr');
+        if (!x) {
+          row.innerHTML = '<td class="empty" colspan="5">今年度還沒有請款紀錄。</td>';
+          return row;
+        }
+        [x.submitted, x.who, x.tasks || '—', `${money(x.total)} 元`, x.status].forEach((text) => row.append(el('td', '', text)));
+        return row;
+      })
+    );
+    document.getElementById('claimTeamDeadline').textContent = `今年度墊付的費用請在 ${result.deadlineText} 前送出，跨年就要算到明年度的帳了。`;
   };
 
   const signOut = (code) => {

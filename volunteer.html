@@ -196,6 +196,18 @@
                   <p>當面交付，或郵寄到：<span id="receiptAddress"></span></p>
                 </div>
               </div>
+              <div class="panel reminder-panel" id="claimTeamPanel" hidden>
+                <h3 id="claimTeamTitle">我這一組的請款進度</h3>
+                <p id="claimTeamNote" class="form-note" style="margin-top: 0"></p>
+                <div class="stat-row" id="claimTeamStats"></div>
+                <div class="member-table-wrap">
+                  <table class="member-table">
+                    <thead><tr><th>送出日期</th><th>請款人</th><th>任務</th><th>金額</th><th>狀態</th></tr></thead>
+                    <tbody id="claimTeamRows"></tbody>
+                  </table>
+                </div>
+                <p class="form-note" id="claimTeamDeadline"></p>
+              </div>
             </div>
 
             <!-- 器材管理 -->
