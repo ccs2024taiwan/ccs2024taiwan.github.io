@@ -848,7 +848,7 @@ export const menus = [
   { id: 'line_cmd', area: 'admin', parent_id: 'g_line', label: '功能一覽', icon: 'rows', kind: 'page', target: 'line', sort: 56, roles: ['staff', 'admin'] },
   { id: 'line_bindings', area: 'admin', parent_id: 'g_line', label: '綁定名單', icon: 'user', kind: 'object', target: 'line_bind', sort: 57, roles: ['staff', 'admin'] },
   { id: 'line_logs', area: 'admin', parent_id: 'g_line', label: '推播紀錄', icon: 'clock', kind: 'object', target: 'line_log', sort: 58, roles: ['staff', 'admin'] },
-  { id: 'line_auto', area: 'admin', parent_id: 'g_line', label: '自動回應', icon: 'mic', kind: 'object', target: 'line_reply', sort: 59 },
+  { id: 'line_auto', area: 'admin', parent_id: 'g_line', label: '自動回應', icon: 'mic', kind: 'page', target: 'line_auto', sort: 59, roles: ['staff', 'admin'] },
 
   { id: 'g_sys', area: 'admin', label: '系統', icon: 'gear', kind: 'group', sort: 60 },
   { id: 'adm_setup', area: 'admin', parent_id: 'g_sys', label: '系統設定', icon: 'cube', kind: 'page', target: 'setup', sort: 61, roles: ['staff', 'admin'] },

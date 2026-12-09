@@ -342,6 +342,7 @@ function go(key) {
   if (key === 'sync') return viewSync();
   if (key === 'approvals') return viewApprovals();
   if (key === 'line') return viewLine();
+  if (key === 'line_auto') return viewLineAuto();
   if (key === 'connections') return viewSoon('連線', '藍新金流、LINE 官方帳號、Telegram、Google、MCP 的金鑰會在這裡設定。存進去只會顯示末四碼，每個連線都有「測試連線」與「複製 Webhook 網址」。畫面在下一批加上。');
   if (key.indexOf('soon:') === 0) { const p = key.split(':'); return viewSoon(p[1], p.slice(2).join(':')); }
   if (key === 'statement') return viewStatement();
@@ -650,7 +651,9 @@ async function viewObject(objectId) {
 
   // 狀態分頁：主要名單只留正常的，其餘狀態資料裡有什麼就開什麼分頁。
   // 哪些算主要名單寫在設定庫那個欄位的 options.main，不用改這裡的程式。
-  const rowActs = ROW_ACTIONS[objectId] || null; // 每一列的小按鈕（例如課程活動的「產生問卷」「建檔」）
+  // 每一列的小按鈕（例如課程活動的「產生問卷」「建檔」）；標了 drawerOnly 的只在抽屜裡出現
+  const rowActs = (ROW_ACTIONS[objectId] || []).filter((a) => !a.drawerOnly);
+  const hasRowActs = rowActs.length > 0;
   const statusField = obj.fields.filter((f) => f.key === 'status')[0];
   const mainList = (statusField && statusField.options && statusField.options.main) || [];
   // 幾個狀態要併成同一個分頁（例如「退出」併進「已停權」），寫在設定庫 status 欄的 options.groups
@@ -1044,7 +1047,7 @@ async function viewObject(objectId) {
         tr.append(pick);
       }
       cols.forEach((f, i) => tr.append(cellOf(r, f, i)));
-      if (rowActs) {
+      if (hasRowActs) {
         const act = el('td', 'row-acts');
         rowActs.forEach((a) => {
           const b = el('button', 'btn quiet');
@@ -1067,7 +1070,7 @@ async function viewObject(objectId) {
     if (!shown.length) {
       const tr = el('tr');
       const td = el('td', 'empty', '沒有符合的資料');
-      td.colSpan = cols.length + (canPick ? 1 : 0) + (rowActs ? 1 : 0);
+      td.colSpan = cols.length + (canPick ? 1 : 0) + (hasRowActs ? 1 : 0);
       tr.append(td);
       body.append(tr);
     }
@@ -1160,7 +1163,7 @@ async function viewObject(objectId) {
       th.append(grip);
       tr.append(th);
     });
-    if (rowActs) tr.append(el('th', '', '操作'));
+    if (hasRowActs) tr.append(el('th', '', '操作'));
     thead.append(tr);
     return thead;
   };
@@ -4072,7 +4075,8 @@ const ROW_ACTIONS = {
     { label: '發送會議通知', icon: 'out', run: (row) => meetingNoticeDrawer(row) },
   ],
   member: [
-    { label: '連結 LINE', icon: 'link', run: (row) => memberLineDrawer(row) },
+    // drawerOnly：只在點開那一筆的抽屜裡出現，清單不多一欄
+    { label: '連結 LINE', icon: 'link', drawerOnly: 1, run: (row) => memberLineDrawer(row) },
   ],
 };
 
@@ -5495,6 +5499,48 @@ async function viewTools() {
   });
   teamBar.append(teamCheck, teamApply, teamOut);
 
+  // 補空白的會籍起訖日
+  const dateBar = card('補會籍起訖日（空白的才補）',
+    '起始日空白的，用入會申請的時間戳記補；到期日空白的，先填當年度 12/31（＝已經繳到今年）。已經有值的一律不動。補完再用下面那張卡照繳費紀錄校正到期日。');
+  const dateCheck = el('button', 'btn');
+  dateCheck.type = 'button';
+  dateCheck.append(icon('find'), el('span', '', '先看看'));
+  const dateApply = el('button', 'btn pri');
+  dateApply.type = 'button';
+  dateApply.disabled = true;
+  dateApply.append(icon('check'), el('span', '', '寫進會員資料'));
+  const dateOut = el('div');
+  dateOut.style.cssText = 'width:100%';
+  const showDates = (r) => {
+    dateOut.replaceChildren();
+    dateOut.append(el('p', 'hint', r.text));
+    if ((r.rows || []).length) {
+      dateOut.append(finTable([
+        { label: '會員編號', get: (x) => x.memberId },
+        { label: '姓名／名稱', get: (x) => x.name },
+        { label: '要補的起始日', get: (x) => x.since || '' },
+        { label: '依據', get: (x) => x.sinceWhy || '' },
+        { label: '要補的到期日', get: (x) => x.until || '' },
+      ], r.rows, 'member.dates'));
+    }
+  };
+  dateCheck.addEventListener('click', async () => {
+    const r = await run({ tool: 'member_dates', apply: false }, dateCheck);
+    if (!r) return;
+    showDates(r);
+    dateApply.disabled = !r.count;
+    say(true, r.text + (r.count ? '（還沒寫入）' : ''));
+  });
+  dateApply.addEventListener('click', async () => {
+    if (!window.confirm('要把這些空白的會籍起訖日補上嗎？（只補空白的，已經有值的不動）')) return;
+    const r = await run({ tool: 'member_dates', apply: true }, dateApply);
+    if (!r) return;
+    showDates(r);
+    dateApply.disabled = true;
+    say(true, r.text);
+  });
+  dateBar.append(dateCheck, dateApply, dateOut);
+
   // 會籍到期日對照繳費紀錄
   const untilBar = card('校正會籍到期日',
     '到期日應該是「最後繳清的那個年度」12/31：繳過常年會費就是最後繳的那一年，只有入會還沒繳過就是入會那一年。還沒繳今年會費的人，到期日要停在去年底，催繳名單與會員專區才看得出來。按「先看看」會列出對不起來的人。');
@@ -5847,6 +5893,113 @@ async function viewForms() {
       agency: agency.value, project: project.value, no: no.value, amount: amount.value, date: date.value,
     }, btn));
     c.bar.append(btn);
+  }
+}
+
+// ── LINE 自動回應 ───────────────────────────────────────
+// 民眾私訊官方帳號、訊息裡有關鍵字就自動回一則。這一頁可以直接看、改、加，
+// 還沒有內容時按一下就把常用的七則建起來。
+async function viewLineAuto() {
+  $('crumb').textContent = 'LINE 小幫手 › 自動回應';
+  const main = $('main');
+  main.replaceChildren();
+  const head = el('div', 'head');
+  const box = el('div');
+  const info = el('p', '', '讀取中…');
+  box.append(el('h1', 'page', '自動回應'), info);
+  head.append(box, el('span', 'sp'));
+  main.append(head);
+  const sheet = el('div', 'sheet');
+  sheet.style.borderRadius = 'var(--r)';
+  main.append(sheet);
+  sheet.append(hint('有人私訊「寓委聯小幫手」時，訊息裡出現關鍵字就自動回一則；群組裡不會自動插話，# 開頭的指令也照舊。關鍵字可以一次寫好幾種寫法（用「、」分開）。兩個特別的：「＊加好友」是加好友時的歡迎訊息，「＊查不到」是都對不上時的回覆。回覆內容裡寫 {官網} {入會} {課程} {書籍} {會員專區} {LINE} 會自動換成網址。'));
+
+  const obj = (META.objects || []).find((o) => o.id === 'line_reply');
+  if (!obj) {
+    sheet.append(el('p', 'err', '設定庫裡還沒有「自動回應」這一種資料。請到試算表按「同步 → 更新設定庫」，再回來這一頁。'));
+    return;
+  }
+  const mayEdit = canEdit(obj);
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px';
+  const out = el('p', 'hint');
+  out.hidden = true;
+  const body = el('div');
+  sheet.append(bar, out, body);
+  const say = (good, text) => { out.hidden = false; out.className = good ? 'hint' : 'err'; out.textContent = text; };
+
+  const load = async () => {
+    body.replaceChildren();
+    const got = await db('list', { object: 'line_reply', limit: 200 });
+    if (!got.ok) { body.append(el('p', 'err', '讀不到自動回應：' + (got.message || got.error))); return []; }
+    const rows = (got.rows || []).slice().sort((a, b) => (Number((a.data || {}).sort) || 100) - (Number((b.data || {}).sort) || 100));
+    info.textContent = rows.length ? rows.length + ' 則（啟用 ' + rows.filter((r) => String((r.data || {}).status || '啟用') !== '停用').length + ' 則）' : '還沒有內容';
+    if (!rows.length) {
+      body.append(el('p', 'hint', '目前一則都沒有，所以民眾私訊時小幫手不會回話。按上面的「建立常用的七則」就有入會、會費、課程、買書、聯絡、歡迎訊息與查不到時的回覆，內容都可以自己改。'));
+      return rows;
+    }
+    const table = finTable([
+      { label: '關鍵字', get: (r) => String((r.data || {}).keyword || '') },
+      { label: '比對', get: (r) => String((r.data || {}).mode || '包含') },
+      { label: '回覆內容', get: (r) => String((r.data || {}).text || '').split('\n').join('　').slice(0, 60) },
+      { label: '狀態', get: (r) => String((r.data || {}).status || '啟用') },
+      { label: '排序', get: (r) => String((r.data || {}).sort || ''), right: true },
+    ], rows, 'line.auto');
+    Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
+      const r = rows[i];
+      if (!r) return;
+      if (String((r.data || {}).status || '') === '停用') tr.style.opacity = '.5';
+      tr.style.cursor = 'pointer';
+      tr.addEventListener('click', () => openDrawer(obj, r));
+    });
+    body.append(table);
+    body.append(el('p', 'hint', '點任一列可以看全文、按「編輯」改內容。'));
+    return rows;
+  };
+
+  let rows = await load();
+
+  // 第一次打開而且一則都沒有：直接把常用的七則建起來（內容都可以改、可以刪）
+  let seeded = false;
+  try { seeded = sessionStorage.getItem('ccs-line-auto-seeded') === '1'; } catch (err) { seeded = false; }
+  if (!rows.length && mayEdit && !seeded) {
+    try { sessionStorage.setItem('ccs-line-auto-seeded', '1'); } catch (err) { /* 無痕模式 */ }
+    say(true, '還沒有內容，正在幫你建立常用的七則…');
+    const first = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_seed', apply: true });
+    if (first && first.ok) {
+      say(true, first.text);
+      dropRowsCache('line_reply');
+      rows = await load();
+    } else {
+      say(false, '建不起來：' + ((first && (first.message || first.error)) || '未知原因') + '（可以按下面的「建立常用的七則」再試一次）');
+    }
+  }
+
+  if (mayEdit) {
+    const add = el('button', 'btn pri');
+    add.type = 'button';
+    add.append(icon('check'), el('span', '', '新增一則'));
+    add.addEventListener('click', () => openForm(obj, null, rows));
+    bar.append(add);
+
+    const seed = el('button', 'btn');
+    seed.type = 'button';
+    seed.append(icon('mic'), el('span', '', '建立常用的七則'));
+    seed.addEventListener('click', async () => {
+      seed.disabled = true;
+      say(true, '確認中…');
+      const dry = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_seed' });
+      if (!dry || !dry.ok) { seed.disabled = false; return say(false, '沒有成功：' + ((dry && (dry.message || dry.error)) || '未知原因')); }
+      if (!dry.count) { seed.disabled = false; return say(true, dry.text); }
+      if (!window.confirm(dry.text + String.fromCharCode(10) + String.fromCharCode(10) + '要建立嗎？建好之後內容都可以自己改。')) { seed.disabled = false; return; }
+      const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_auto_seed', apply: true });
+      seed.disabled = false;
+      if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+      say(true, done.text);
+      dropRowsCache('line_reply');
+      rows = await load();
+    });
+    bar.append(seed);
   }
 }
 
