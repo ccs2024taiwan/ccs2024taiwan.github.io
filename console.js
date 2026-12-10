@@ -5167,7 +5167,7 @@ async function viewClaimTeams() {
   const sheet = el('div', 'sheet');
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
-  sheet.append(hint('按「請款人」在志工名冊裡的組別歸組；名冊上沒有組別的歸到「未分組」。年度看送出時間。還沒送出的單系統看不到，所以這一頁是「已經送出來的」狀況——拿來提醒誰還沒送最準。截止日可以在「設定與文案 → 年度請款截止日」改。'));
+  sheet.append(hint('一個品項一列（同一張單裡不同組別的費用會分開算）。歸組依序看：這一筆指定的組別 → 任務的主辦組 → 同一張單其他品項指定的 → 請款人在志工名冊的組別；都判不出來就歸「未分組」。每一列右邊可以直接改這一筆算哪一組，改完就記住。年度看送出時間；截止日在「設定與文案 → 年度請款截止日」改。'));
 
   const bar = el('div');
   bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px';
@@ -5204,7 +5204,7 @@ async function viewClaimTeams() {
     if (!report) return;
     info.textContent = report.text + '　截止日：' + report.deadline;
     const tiles = el('div', 'tiles');
-    [['送出單數', report.totals.claims + ' 單'], ['合計', nt(report.totals.total) + ' 元'],
+    [['送出單數', report.totals.claims + ' 單'], ['品項筆數', (report.totals.items || 0) + ' 筆'], ['合計', nt(report.totals.total) + ' 元'],
       ['已撥款', nt(report.totals.paid) + ' 元'], ['待撥款', nt(report.totals.approved) + ' 元'],
       ['待審核', nt(report.totals.pending) + ' 元']].forEach((pair) => {
       const t = el('div', 'tile');
@@ -5220,28 +5220,28 @@ async function viewClaimTeams() {
       title.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;align-items:baseline';
       const name = el('strong', '', t.team);
       name.style.fontSize = '15px';
-      const sum = el('span', '', t.claims
-        ? t.claims + ' 單　' + nt(t.total) + ' 元　（已撥款 ' + nt(t.paid) + '／待撥款 ' + nt(t.approved) + '／待審核 ' + nt(t.pending) + '）'
+      const sum = el('span', '', t.items
+        ? t.claims + ' 單　' + t.items + ' 筆　' + nt(t.total) + ' 元　（已撥款 ' + nt(t.paid) + '／待撥款 ' + nt(t.approved) + '／待審核 ' + nt(t.pending) + '）'
         : '今年度還沒有人送單');
       sum.style.cssText = 'font-size:13px;color:var(--muted)';
       title.append(name, sum);
-      if (!t.claims) title.append(el('span', 'tag warn', '要提醒'));
-      else if (t.pendingCount) title.append(el('span', 'tag info', '有 ' + t.pendingCount + ' 單等我審'));
+      if (!t.items) title.append(el('span', 'tag warn', '要提醒'));
+      else if (t.pendingCount) title.append(el('span', 'tag info', '有 ' + t.pendingCount + ' 筆等我審'));
       wrap.append(title);
       if (t.last) wrap.append(el('p', 'hint', '最後一次送單：' + t.last + '　送過單的人：' + t.people.join('、')));
 
       if (t.rows.length) {
+        // 一個品項一列：同一張單裡不同組別的費用才分得開
         const table = finTable([
           { label: '請款單號', get: (x) => x.id },
           { label: '請款人', get: (x) => x.who },
-          { label: '送出日期', get: (x) => x.submitted },
-          { label: '任務', get: (x) => x.tasks },
-          { label: '品項', get: (x) => x.items + ' 項', right: true },
+          { label: '消費日期', get: (x) => x.spent || x.submitted },
+          { label: '任務', get: (x) => x.task },
+          { label: '品名', get: (x) => x.name },
           { label: '金額', get: (x) => nt(x.total), right: true },
           { label: '狀態', get: (x) => x.status },
-          { label: '撥款日', get: (x) => x.paidOn },
           { label: '怎麼歸組的', get: (x) => x.basis || '' },
-        ], t.rows, 'claim.team');
+        ], t.rows, 'claim.team3');
         // 歸錯組的直接在那一列改（改完就記在那一單上，以後都照改過的算）
         Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
           const x = t.rows[i];
@@ -5252,12 +5252,12 @@ async function viewClaimTeams() {
           ['（照系統推的）'].concat(TEAM_NAMES).forEach((name, n) => {
             const o = el('option', '', name);
             o.value = n ? name : '';
-            if (n && name === t.team && String(x.basis || '').indexOf('指定') === 0) o.selected = true;
+            if (n && name === t.team && x.own) o.selected = true;
             pick.append(o);
           });
           pick.addEventListener('change', async () => {
             pick.disabled = true;
-            const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_set_team', id: x.id, team: pick.value });
+            const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_set_item_team', id: x.id, itemId: x.itemId, team: pick.value });
             pick.disabled = false;
             if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
             say(true, done.text);
@@ -5266,7 +5266,7 @@ async function viewClaimTeams() {
           td.append(pick);
           tr.append(td);
         });
-        const th = el('th', '', '改歸哪一組');
+        const th = el('th', '', '這一筆改歸哪一組');
         table.querySelector('thead tr').append(th);
         wrap.append(table);
       }
