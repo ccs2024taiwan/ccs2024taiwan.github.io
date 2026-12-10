@@ -305,7 +305,7 @@ export const objects = [
       F('who', '志工', 'text', { ...stf, ...list, from: '志工' }),
       F('task', '任務名稱', 'text', { ...stf, ...list, from: '任務名稱' }),
       // 這一單算哪一組的。秘書長代請時填這裡；留白就照任務的主辦組、再照請款人的志工組別推。
-      F('team', '組別', 'select', { ...stf, ...list, from: '組別', options: { items: ['公關組', '活動組', '教務組', '文書組', '總務組'], facet: 1 },
+      F('team', '組別', 'select', { ...stf, ...list, from: '組別', options: { items: ['公關組', '活動組', '教務組', '文書組', '總務組', '秘書處'], facet: 1 },
         help: '留白＝系統照任務的主辦組或請款人的組別自己推；推錯了就在這裡指定' }),
       F('name', '品名', 'text', { ...stf, ...list, ...req, from: '品名' }),
       F('unit', '單價', 'money', { ...stf, from: '單價' }),
@@ -633,7 +633,7 @@ export const objects = [
       F('start', '開始日期', 'date', { ...stf, ...list, from: '開始日期' }),
       F('end', '結束日期', 'date', { ...stf, ...list, from: '結束日期' }),
       F('lead', '召集人', 'text', { ...stf, ...list, from: '召集人' }),
-      F('team', '主辦組', 'select', { ...stf, ...list, from: '主辦組', options: { items: ['公關組', '活動組', '教務組', '文書組', '總務組'], facet: 1 },
+      F('team', '主辦組', 'select', { ...stf, ...list, from: '主辦組', options: { items: ['公關組', '活動組', '教務組', '文書組', '總務組', '秘書處'], facet: 1 },
         help: '這個任務是哪一組辦的。填了之後，掛在這個任務下的請款單就會歸到這一組（各組請款總表用）' }),
       F('status', '狀態', 'select', { ...stf, ...list, from: '狀態', options: { items: ['籌備中', '招募中', '進行中', '完成', '取消'] } }),
       F('need', '所需人數', 'number', { ...stf, from: '所需人數' }),

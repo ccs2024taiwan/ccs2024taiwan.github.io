@@ -5170,7 +5170,7 @@ function walkInForm(e, regRows, done) {
 // ── 各組請款總表 ───────────────────────────────────────
 // 提醒各組「今年度的費用記得送出來」用的。按請款人的志工組別歸組，
 // 每一組可以展開看誰在什麼時候送了哪一單，也可以一鍵把提醒推到志工 LINE 群組。
-const TEAM_NAMES = ['公關組', '活動組', '教務組', '文書組', '總務組'];
+const TEAM_NAMES = ['公關組', '活動組', '教務組', '文書組', '總務組', '秘書處'];
 
 async function viewClaimTeams() {
   $('crumb').textContent = '財務 › 各組請款總表';
