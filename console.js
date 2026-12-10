@@ -4485,6 +4485,199 @@ async function eventFileDrawer(row) {
   });
 }
 
+// 行前提醒：先看清楚「寄給誰、主旨、信裡寫什麼」，確認了才真的寄
+async function remindDrawer(eventId, title) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '寄行前提醒　' + (title || '')));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const info = el('p', 'hint', '整理中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  let unpaid = false;
+  const ask = (extra) => appsScript(Object.assign({ action: 'adminTool', token: sessionStorageToken(), tool: 'event_remind', id: eventId }, extra || {}));
+  const paint = async () => {
+    const r = await ask({ unpaid: unpaid });
+    if (!r || !r.ok) {
+      info.className = 'err';
+      info.textContent = '讀不到名單：' + ((r && (r.message || r.error)) || '未知原因');
+      return null;
+    }
+    body.replaceChildren();
+    info.className = 'hint';
+    info.textContent = r.text;
+
+    const facts = el('div', 'file-steps');
+    [
+      ['主旨', r.subject],
+      ['會寄給', r.count + ' 位（一個 Email 只會收到一封）'],
+      ['沒有 Email', r.noMail.length ? r.noMail.join('、') + '　← 要自己用 LINE 或電話通知' : '（沒有）'],
+      ['還沒繳費', r.waiting.length ? r.waiting.join('、') : '（沒有）'],
+    ].forEach((pair) => {
+      const item = el('div', 'file-step' + (pair[0] === '會寄給' ? ' on' : ''));
+      item.append(icon('info'), el('b', '', pair[0]), el('span', '', pair[1]));
+      facts.append(item);
+    });
+    body.append(facts);
+
+    if (r.people.length) {
+      body.append(finTable([
+        { label: '姓名', get: (x) => x.name },
+        { label: 'Email', get: (x) => x.email },
+        { label: '狀態', get: (x) => x.status },
+        { label: '報名的', get: (x) => x.sessions },
+      ], r.people, 'event.remind'));
+    } else {
+      body.append(el('p', 'err', '沒有人會收到這封信（報名成功的人都沒有留 Email，或這一場還沒有人報名）。'));
+    }
+
+    body.append(el('p', 'hint', '信件內容（每個人的「你報名的是」不一樣，其餘相同；內容要改請到「設定與文案 → 文案：課程.行前提醒」）：'));
+    const pre = el('pre');
+    pre.style.cssText = 'white-space:pre-wrap;font:inherit;font-size:13px;line-height:1.8;margin:6px 0 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--sub);max-height:40vh;overflow:auto';
+    pre.textContent = r.sample;
+    body.append(pre);
+    return r;
+  };
+
+  const body = el('div');
+  d.body.append(body);
+
+  const unpaidWrap = el('label');
+  unpaidWrap.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13px;margin:12px 0 0';
+  const unpaidBox = el('input');
+  unpaidBox.type = 'checkbox';
+  unpaidWrap.append(unpaidBox, el('span', '', '也寄給還沒繳費的人（待繳費、已回報匯款）'));
+  d.body.append(unpaidWrap);
+
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  d.body.append(msg);
+  const say2 = (good, text) => { msg.hidden = false; msg.className = good ? 'hint' : 'err'; msg.textContent = text; };
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const send = el('button', 'btn pri');
+  send.type = 'button';
+  send.append(icon('out'), el('span', '', '確定寄出'));
+  const copy = el('button', 'btn quiet');
+  copy.type = 'button';
+  copy.append(icon('doc'), el('span', '', '複製 Email'));
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '先不要';
+  close.addEventListener('click', () => d.hide());
+  bar.append(send, copy, close);
+  d.body.append(bar);
+
+  let plan = await paint();
+  unpaidBox.addEventListener('change', async () => {
+    unpaid = unpaidBox.checked;
+    plan = await paint();
+  });
+  copy.addEventListener('click', async () => {
+    if (!plan || !plan.people.length) return say2(false, '沒有可以複製的 Email。');
+    const list = plan.people.map((p) => p.email).join(', ');
+    try { await navigator.clipboard.writeText(list); say2(true, '已複製 ' + plan.people.length + ' 個 Email（逗號分隔），貼到 Gmail 的「密件副本」就可以自己寄。'); } catch (err) { say2(false, '複製不了，請直接從上面的表格選取。'); }
+  });
+  send.addEventListener('click', async () => {
+    if (!plan || !plan.count) return say2(false, '沒有人會收到這封信，先確認報名的人有留 Email。');
+    if (!window.confirm('要現在寄出嗎？' + String.fromCharCode(10) + String.fromCharCode(10) +
+      '・收件人：' + plan.count + ' 位' + String.fromCharCode(10) +
+      '・主旨：' + plan.subject + String.fromCharCode(10) + String.fromCharCode(10) +
+      '系統不會記「已經寄過」，按第二次對方會再收到一封。')) return;
+    send.disabled = true;
+    say2(true, '寄送中…');
+    const done = await ask({ unpaid: unpaid, apply: true });
+    send.disabled = false;
+    if (!done || !done.ok) return say2(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+    say2(true, done.text + '（這一場的名單沒有改變，只是寄了信）');
+  });
+}
+
+// 這一場的 Email：挑狀態、複製成逗號分隔，貼到 Gmail 的密件副本
+function copyMailsDrawer(e, people) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '複製 Email　' + (e.title || '')));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  d.body.append(hint('勾要哪些人，下面就會列出他們的 Email。貼到 Gmail 時請放「密件副本（BCC）」，收件人之間才看不到彼此的信箱。'));
+
+  const groups = [
+    { key: 'ok', label: '報名成功', match: (p) => p.status === '報名成功' },
+    { key: 'onsite', label: '現場報名', match: (p) => p.status === '現場報名' },
+    { key: 'unpaid', label: '待繳費／已回報匯款', match: (p) => p.status === '待繳費' || p.status === '已回報匯款' },
+    { key: 'wait', label: '候補', match: (p) => p.status === '候補' },
+    { key: 'cancel', label: '取消', match: (p) => p.status === '取消' },
+  ];
+  const picked = { ok: true, onsite: true };
+  const area = el('textarea');
+  area.rows = 6;
+  area.style.cssText = 'font:inherit;font-size:13px;line-height:1.8;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink);width:100%;resize:vertical';
+  const count = el('p', 'hint');
+
+  const refresh = () => {
+    const want = people.filter((p) => groups.some((g) => picked[g.key] && g.match(p)));
+    const mails = [];
+    const none = [];
+    want.forEach((p) => {
+      if (p.email) { if (mails.indexOf(p.email) === -1) mails.push(p.email); } else none.push(p.name);
+    });
+    area.value = mails.join(', ');
+    count.textContent = '選到 ' + want.length + ' 位、' + mails.length + ' 個不重複的 Email' +
+      (none.length ? '；沒有留 Email 的 ' + none.length + ' 位：' + none.join('、') : '');
+  };
+
+  groups.forEach((g) => {
+    const n = people.filter(g.match).length;
+    if (!n) return;
+    const wrap = el('label');
+    wrap.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13.5px;margin:4px 0';
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = Boolean(picked[g.key]);
+    box.addEventListener('change', () => { picked[g.key] = box.checked; refresh(); });
+    wrap.append(box, el('span', '', g.label + '（' + n + ' 位）'));
+    d.body.append(wrap);
+  });
+  d.body.append(count, area);
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const copy = el('button', 'btn pri');
+  copy.type = 'button';
+  copy.append(icon('doc'), el('span', '', '複製'));
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  copy.addEventListener('click', async () => {
+    if (!area.value.trim()) { msg.hidden = false; msg.className = 'err'; msg.textContent = '沒有可以複製的 Email。'; return; }
+    try {
+      await navigator.clipboard.writeText(area.value);
+      msg.hidden = false;
+      msg.className = 'hint';
+      msg.textContent = '複製好了。到 Gmail 按「密件副本」貼上就可以。';
+    } catch (err) {
+      area.select();
+      msg.hidden = false;
+      msg.className = 'err';
+      msg.textContent = '瀏覽器不讓我直接複製，已經幫你選起來了，請按 Ctrl+C。';
+    }
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.addEventListener('click', () => d.hide());
+  bar.append(copy, close);
+  d.body.append(bar, msg);
+
+  refresh();
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+}
+
 // ── 報名名單（含簽到表與電子簽到表）────────────────────
 // 一場活動一頁：上面用頁籤切活動（預設日期最近的那一場），下面所有狀態在同一張表。
 // 按「產生簽到表」會出現照 Word 樣本排好的紙本簽到表；按「電子簽到表」可以在畫面上勾出席、現場報名。
@@ -4669,18 +4862,15 @@ async function viewSignups() {
     attendBtn.type = 'button';
     attendBtn.append(icon('check'), el('span', '', '電子簽到表'));
     attendBtn.addEventListener('click', () => { mode = mode === 'attend' ? 'list' : 'attend'; out.hidden = true; paintBar(); paint(); });
+    const mailBtn = el('button', 'btn quiet');
+    mailBtn.type = 'button';
+    mailBtn.append(icon('doc'), el('span', '', '複製 Email'));
+    mailBtn.addEventListener('click', () => copyMailsDrawer(e, peopleOf(eventId)));
     const remindBtn = el('button', 'btn quiet');
     remindBtn.type = 'button';
     remindBtn.append(icon('out'), el('span', '', '寄行前提醒'));
-    remindBtn.addEventListener('click', async () => {
-      const can = peopleOf(eventId).filter((p) => p.ok && p.email).length;
-      if (!can) return alert('這場沒有報名成功又有 Email 的人，請用 LINE 通知。');
-      if (!window.confirm('要寄行前提醒給「' + e.title + '」報名成功的 ' + can + ' 位嗎？（同一個人只會收到一封）')) return;
-      remindBtn.disabled = true;
-      const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'event_remind', id: eventId });
-      remindBtn.disabled = false;
-      say(Boolean(r && r.ok), r && r.ok ? r.text : '沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
-    });
+    // 先打開預覽（寄給誰、主旨、信件全文），確認了才寄
+    remindBtn.addEventListener('click', () => remindDrawer(eventId, e.title));
     const wordBtn = el('button', 'btn quiet');
     wordBtn.type = 'button';
     wordBtn.append(icon('doc'), el('span', '', 'Word 簽到表'));
@@ -4703,7 +4893,7 @@ async function viewSignups() {
         out.append(a);
       });
     });
-    bar.append(sheetBtn, attendBtn, wordBtn, remindBtn);
+    bar.append(sheetBtn, attendBtn, wordBtn, mailBtn, remindBtn);
     if (mode === 'sheet') {
       const printBtn = el('button', 'btn pri');
       printBtn.type = 'button';
