@@ -5175,6 +5175,7 @@ async function viewClaimTeams() {
   out.hidden = true;
   const body = el('div');
   sheet.append(bar, out, body);
+  main.append(pendingBar);
   const say = (good, text) => { out.hidden = false; out.className = good ? 'hint' : 'err'; out.textContent = text; };
 
   const yearPick = el('select');
@@ -5198,6 +5199,43 @@ async function viewClaimTeams() {
   bar.append(pushBtn, copyBtn);
 
   let report = null;
+  const pendingTeam = {};            // 還沒送出的組別更動（key＝單號|品項）
+  const pendingBar = el('div');      // 畫面下方那一條「有幾筆要改」
+  pendingBar.className = 'pending-bar';
+  pendingBar.hidden = true;
+
+  const paintPending = () => {
+    const keys = Object.keys(pendingTeam);
+    pendingBar.replaceChildren();
+    pendingBar.hidden = !keys.length;
+    if (!keys.length) return;
+    const text = el('span', '', '有 ' + keys.length + ' 筆要改組別（還沒送出）：' +
+      keys.slice(0, 3).map((k) => pendingTeam[k].name + ' → ' + pendingTeam[k].to).join('、') + (keys.length > 3 ? ' 等' : ''));
+    const go = el('button', 'btn pri');
+    go.type = 'button';
+    go.append(icon('check'), el('span', '', '送出這 ' + keys.length + ' 筆'));
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      say(true, '送出中…（' + keys.length + ' 筆一起送，只會重讀一次）');
+      const list = keys.map((k) => ({ id: pendingTeam[k].id, itemId: pendingTeam[k].itemId, team: pendingTeam[k].team }));
+      const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_set_item_teams', list: list });
+      go.disabled = false;
+      if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+      keys.forEach((k) => delete pendingTeam[k]);
+      paintPending();
+      say(true, done.text);
+      await load();
+    });
+    const cancel = el('button', 'btn quiet');
+    cancel.type = 'button';
+    cancel.append(el('span', '', '取消'));
+    cancel.addEventListener('click', () => {
+      Object.keys(pendingTeam).forEach((k) => delete pendingTeam[k]);
+      paintPending();
+      paint();
+    });
+    pendingBar.append(text, go, cancel);
+  };
 
   const paint = () => {
     body.replaceChildren();
@@ -5255,15 +5293,21 @@ async function viewClaimTeams() {
             if (n && name === t.team && x.own) o.selected = true;
             pick.append(o);
           });
-          pick.addEventListener('change', async () => {
-            pick.disabled = true;
-            const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_set_item_team', id: x.id, itemId: x.itemId, team: pick.value });
-            pick.disabled = false;
-            if (!done || !done.ok) return say(false, '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
-            say(true, done.text);
-            await load();
+          // 先記在手邊，不要改一筆就存一次、整頁重讀（按完一輪再按「送出」）
+          pick.addEventListener('change', () => {
+            const key = x.id + '|' + x.itemId;
+            const now = pick.value;
+            const was = x.own ? t.team : '';
+            if (now === was) delete pendingTeam[key];
+            else pendingTeam[key] = { id: x.id, itemId: x.itemId, team: now, name: x.name || x.itemId, from: t.team, to: now || '（照系統推的）' };
+            tr.style.background = pendingTeam[key] ? 'var(--warn-soft)' : '';
+            paintPending();
           });
-          td.append(pick);
+          if (pendingTeam[x.id + '|' + x.itemId]) {
+            pick.value = pendingTeam[x.id + '|' + x.itemId].team;
+            tr.style.background = 'var(--warn-soft)';
+          }
+          td.append(pick);
           tr.append(td);
         });
         const th = el('th', '', '這一筆改歸哪一組');

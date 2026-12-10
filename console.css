@@ -336,6 +336,13 @@ tbody tr:hover td{background:var(--sub)}
   body.printing .print-target .sign-table td:first-child,body.printing .print-target .sign-table td:nth-child(2),body.printing .print-target .sign-table td:nth-child(4){text-align:center}
 }
 
+/* ── 還沒送出的更動：畫面下方那一條（例如各組請款總表改組別）── */
+.pending-bar{position:sticky;bottom:0;z-index:12;display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+  margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-radius:12px;background:var(--warn-soft);
+  box-shadow:0 -2px 14px rgba(59,36,5,.08)}
+.pending-bar > span{font-size:13px;color:var(--ink);flex:1;min-width:180px}
+@media (max-width:720px){.pending-bar{padding:10px}.pending-bar > span{min-width:100%}}
+
 /* ── 清單每一列的小按鈕（課程活動的「產生問卷」「建檔」）── */
 .row-acts{white-space:nowrap}
 .row-acts .btn{padding:4px 9px;font-size:12px;margin-right:5px}
