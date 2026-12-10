@@ -5684,6 +5684,73 @@ async function viewTools() {
   });
   teamBar.append(teamCheck, teamApply, teamOut);
 
+  // 線上付款（藍新）卡住的那幾筆
+  const payBar = card('線上付款：清掉重複、補上入帳',
+    '藍新收不到成功回應會一直重送，同一筆交易可能建出好幾列「待對帳」。按「先看看」會列出重複的那幾列（已入帳的不會動），確認後刪掉；下面那顆會把還沒入帳的線上付款一次確認收款（延長會籍、寫日記帳、寄確認信）。');
+  const payCheck = el('button', 'btn');
+  payCheck.type = 'button';
+  payCheck.append(icon('find'), el('span', '', '先看看'));
+  const payClean = el('button', 'btn');
+  payClean.type = 'button';
+  payClean.disabled = true;
+  payClean.append(icon('out'), el('span', '', '刪掉重複的'));
+  const paySettle = el('button', 'btn pri');
+  paySettle.type = 'button';
+  paySettle.disabled = true;
+  paySettle.append(icon('coin'), el('span', '', '把還沒入帳的補上'));
+  const payOut = el('div');
+  payOut.style.cssText = 'width:100%';
+  const showPay = (r) => {
+    payOut.replaceChildren();
+    payOut.append(el('p', 'hint', r.text));
+    if ((r.rows || []).length && typeof r.rows[0] === 'object') {
+      payOut.append(finTable([
+        { label: '會員編號', get: (x) => x.memberId || '' },
+        { label: '姓名', get: (x) => x.name || '' },
+        { label: '年度', get: (x) => x.year || '' },
+        { label: '金額', get: (x) => (x.amount ? nt(x.amount) : ''), right: true },
+        { label: '建立時間', get: (x) => x.at || '' },
+        { label: '狀態', get: (x) => x.status || '' },
+      ], r.rows, 'dues.dup'));
+    }
+    if ((r.pending || []).length) {
+      payOut.append(el('p', 'hint', '還沒入帳的線上付款：'));
+      payOut.append(finTable([
+        { label: '會員編號', get: (x) => x.memberId },
+        { label: '姓名', get: (x) => x.name },
+        { label: '年度', get: (x) => x.year },
+        { label: '金額', get: (x) => nt(x.amount), right: true },
+        { label: '付款時間', get: (x) => x.at || '' },
+      ], r.pending, 'dues.pending'));
+    }
+  };
+  payCheck.addEventListener('click', async () => {
+    const r = await run({ tool: 'dues_dedupe', apply: false }, payCheck);
+    if (!r) return;
+    showPay(r);
+    payClean.disabled = !r.count;
+    paySettle.disabled = !(r.pending || []).length;
+    say(true, r.text + (r.count ? '（還沒刪）' : ''));
+  });
+  payClean.addEventListener('click', async () => {
+    if (!window.confirm('要刪掉這些重複的線上付款紀錄嗎？（已入帳的不會動，刪掉的還原得回來）')) return;
+    const r = await run({ tool: 'dues_dedupe', apply: true }, payClean);
+    if (!r) return;
+    showPay(r);
+    payClean.disabled = true;
+    paySettle.disabled = !(r.pending || []).length;
+    say(true, r.text);
+  });
+  paySettle.addEventListener('click', async () => {
+    if (!window.confirm('要把還沒入帳的線上付款一次確認收款嗎？會延長會籍、寫日記帳、寄確認信給會員。')) return;
+    const r = await run({ tool: 'dues_online', apply: true }, paySettle);
+    if (!r) return;
+    payOut.replaceChildren(el('p', 'hint', r.text));
+    paySettle.disabled = true;
+    say(true, r.text);
+  });
+  payBar.append(payCheck, payClean, paySettle, payOut);
+
   // 補空白的會籍起訖日
   const dateBar = card('補會籍起訖日（空白的才補）',
     '起始日空白的，用入會申請的時間戳記補；到期日空白的，先填當年度 12/31（＝已經繳到今年）。已經有值的一律不動。補完再用下面那張卡照繳費紀錄校正到期日。');

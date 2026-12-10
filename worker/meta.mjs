@@ -140,7 +140,8 @@ export const objects = [
       F('note', '備註', 'textarea', { ...stf, from: '備註' }),
       F('pay_date', '匯款日期', 'text', { ...stf, from: '匯款日期' }),
       F('last5', '匯款後五碼', 'text', { ...stf, from: '匯款後五碼' }),
-      F('status', '狀態', 'select', { ...stf, ...list, ...locked, from: '狀態', options: { items: ['待對帳', '已入帳', '退回'],
+      // 不可以上鎖：確認收款就是把「待對帳」改成「已入帳」，上鎖會讓線上付款與確認收款整個卡住（2026-12-10 修）
+      F('status', '狀態', 'select', { ...stf, ...list, ...tracked, from: '狀態', options: { items: ['待對帳', '已入帳', '退回'],
         // 主要名單＝還要對帳的；入帳與退回各自一頁
         main: ['待對帳'], order: ['已入帳', '退回'] },
         help: '不要手動改這一欄：要入帳請按「確認收款」，那顆按鈕才會延長會籍、寫日記帳、寄確認信' }),
