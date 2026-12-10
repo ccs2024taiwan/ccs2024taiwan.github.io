@@ -253,6 +253,9 @@ function permitLevel(who, objectId) {
   return '';
 }
 
+// 官網的 Apps Script 網頁程式（藍新通知會先打到 Worker，再由這裡轉過去）
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxigcc2shJfw4vbTUrbdPv-qwj6EWj-BWc076FtN6YJxhhx78l6lcJ7yMKwaXWet1NbXA/exec';
+
 const VISIBLE = {
   guest: ['public'],
   member: ['public', 'member'],
@@ -462,6 +465,31 @@ async function api(request, env, url) {
   }
 
   // 管理台首頁要的數字：每個物件幾筆、最近同步時間。一次問完，不用一個物件打一次
+  // ── 藍新金流的付款通知（Notify URL）────────────────────
+  // Apps Script 的網頁程式收到 POST 一律回 302 轉址，藍新不跟著轉，就把它當成「觸發失敗」，
+  // 每隔一段時間重送一次並寄通知信給秘書長。所以改由這裡代收：原封不動轉給 Apps Script，
+  // 等它處理完，再回一個乾乾淨淨的 200。藍新那邊就不會再重送了。
+  // 這支不需要通行證（藍新沒辦法登入），內容本身有 AES 加密與驗章，由 Apps Script 驗。
+  if (path === 'pay-notify' && request.method === 'POST') {
+    const raw = await request.text();
+    if (raw.length > 50000) return new Response('too big', { status: 200, headers: { 'content-type': 'text/plain' } });
+    const target = APPS_SCRIPT_URL + '?pay=notify';
+    try {
+      const res = await fetch(target, {
+        method: 'POST',
+        headers: { 'content-type': request.headers.get('content-type') || 'application/x-www-form-urlencoded' },
+        body: raw,
+        redirect: 'follow',
+      });
+      const text = (await res.text()).slice(0, 200);
+      console.log('pay-notify → ' + res.status + ' ' + text);
+    } catch (err) {
+      console.error('pay-notify 轉給 Apps Script 失敗：' + err);
+      // 這裡仍然回 200：藍新重送也沒用（問題在我們這邊），重送只會變成更多封失敗信。
+      // 真的沒處理到的，秘書長可以在管理台用「線上付款：清掉重複、補上入帳」補。
+    }
+    return new Response('1|OK', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  }
   if (path === 'stats') {
     const meta = await loadMeta(env);
     const mine = meta.objects.filter((o) => canList(o, role, who));
