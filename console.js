@@ -326,6 +326,24 @@ function buildNav() {
   });
   document.querySelectorAll('.nav').forEach((x) => x.classList.toggle('on', Boolean(x.dataset.key) && x.dataset.key === current));
 }
+// 程式出錯時不要讓人對著「讀取中…」乾等：把錯誤直接寫在畫面上（也留在主控台）
+function showCrash(err) {
+  const main = $('main');
+  if (!main) return;
+  const box = el('div', 'sheet');
+  box.style.borderRadius = 'var(--r)';
+  box.append(el('p', 'err', '這一頁出錯了，沒有讀完：' + String((err && (err.message || err)) || '未知錯誤')));
+  box.append(el('p', 'hint', '請把這一行告訴我（李祐華：截圖給 Claude），我才知道是哪裡壞掉。重新整理可以再試一次。'));
+  const again = el('button', 'btn');
+  again.type = 'button';
+  again.append(icon('find'), el('span', '', '重新整理'));
+  again.addEventListener('click', () => location.reload());
+  box.append(again);
+  main.replaceChildren(box);
+}
+window.addEventListener('error', (e) => showCrash(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => showCrash(e.reason));
+
 function go(key) {
   current = key;
   location.hash = key;
@@ -5175,7 +5193,6 @@ async function viewClaimTeams() {
   out.hidden = true;
   const body = el('div');
   sheet.append(bar, out, body);
-  main.append(pendingBar);
   const say = (good, text) => { out.hidden = false; out.className = good ? 'hint' : 'err'; out.textContent = text; };
 
   const yearPick = el('select');
@@ -5203,6 +5220,7 @@ async function viewClaimTeams() {
   const pendingBar = el('div');      // 畫面下方那一條「有幾筆要改」
   pendingBar.className = 'pending-bar';
   pendingBar.hidden = true;
+  main.append(pendingBar);   // 宣告好了才掛上畫面（掛太早會踩到「還沒初始化」）
 
   const paintPending = () => {
     const keys = Object.keys(pendingTeam);
