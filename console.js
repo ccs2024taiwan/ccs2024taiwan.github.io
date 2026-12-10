@@ -5357,11 +5357,27 @@ async function viewClaimTeams() {
   });
 
   const load = async () => {
-    body.replaceChildren(el('p', 'hint', '整理中…'));
+    // 這一頁要問 Apps Script（請款、任務、志工名冊都要讀），通常三五秒；
+    // 太久就把等了多久顯示出來，並給一顆重試，不要讓人對著「整理中…」乾等。
+    const note = el('p', 'hint', '整理中…（要讀請款紀錄、任務與志工名冊，通常 3～10 秒）');
+    body.replaceChildren(note);
+    const t0 = Date.now();
+    const tick = setInterval(() => {
+      const sec = Math.round((Date.now() - t0) / 1000);
+      note.textContent = '整理中…已經等了 ' + sec + ' 秒' + (sec >= 20 ? '（比平常久，可能是 Apps Script 剛醒來；再等一下或按重試）' : '');
+    }, 1000);
     const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'claim_teams', year: Number(yearPick.value) });
+    clearInterval(tick);
     if (!r || !r.ok) {
       report = null;
-      body.replaceChildren(el('p', 'err', '讀不到請款紀錄：' + ((r && (r.message || r.error)) || '未知原因')));
+      const box2 = el('div');
+      box2.append(el('p', 'err', '讀不到請款紀錄：' + ((r && (r.message || r.error)) || '沒有回應（可能逾時）')));
+      const again = el('button', 'btn');
+      again.type = 'button';
+      again.append(icon('find'), el('span', '', '再試一次'));
+      again.addEventListener('click', load);
+      box2.append(again);
+      body.replaceChildren(box2);
       return;
     }
     report = r;
