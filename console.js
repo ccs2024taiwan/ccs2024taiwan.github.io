@@ -1404,9 +1404,15 @@ function showDetail(obj, row, box) {
 // 這一筆現在可以按哪些動作：看它屬於哪種資料、現在是什麼狀態
 function actionsFor(objectId, row) {
   const now = String((row && (row.status || (row.data && row.data.status))) || '').trim();
+  const type = String((row && row.data && row.data.type) || '').trim();
+  // 榮譽會員與一般入會是兩條路：待審核時只給對的那幾顆按鈕，不要兩套混在一起
+  const honorary = type.indexOf('榮譽') !== -1;
+  const onlyHonorary = ['honorary_approve'];
+  const onlyNormal = ['member_review', 'member_fee_notice', 'member_approve'];
   return (META.actions || [])
     .filter((a) => a.object === objectId)
     .filter((a) => !a.from || !a.from.length || a.from.indexOf(now) !== -1)
+    .filter((a) => (honorary ? onlyNormal.indexOf(a.id) === -1 : onlyHonorary.indexOf(a.id) === -1))
     .sort((x, y) => (x.sort || 0) - (y.sort || 0));
 }
 
@@ -6018,6 +6024,49 @@ async function viewTools() {
     say(true, r.text);
   });
   payBar.append(payCheck, payClean, paySettle, payOut);
+
+  // 榮譽會員入會登記表
+  const honBar = card('榮譽會員入會登記表',
+    '把試算表「榮譽會員入會登記表 (回覆)」裡還沒處理的登記收進來，變成「待審核」的榮譽會員，再到「申請審核」按「核准榮譽會員」編號、寄歡迎信。每天排程也會自動收一次，這顆是想馬上收的時候用。');
+  const honCheck = el('button', 'btn');
+  honCheck.type = 'button';
+  honCheck.append(icon('find'), el('span', '', '先看看'));
+  const honApply = el('button', 'btn pri');
+  honApply.type = 'button';
+  honApply.disabled = true;
+  honApply.append(icon('check'), el('span', '', '收進申請審核'));
+  const honOut = el('div');
+  honOut.style.cssText = 'width:100%';
+  const showHon = (r) => {
+    honOut.replaceChildren();
+    honOut.append(el('p', 'hint', r.text));
+    if ((r.rows || []).length) {
+      honOut.append(finTable([
+        { label: '姓名', get: (x) => x.name },
+        { label: '頭銜', get: (x) => x.title || '' },
+        { label: '電話', get: (x) => x.phone || '' },
+        { label: 'Email', get: (x) => x.email || '' },
+        { label: '填表時間', get: (x) => x.at || '' },
+      ], r.rows, 'honorary.in'));
+    }
+    if ((r.skipped || []).length) honOut.append(el('p', 'hint', '跳過：' + r.skipped.join('、')));
+  };
+  honCheck.addEventListener('click', async () => {
+    const r = await run({ tool: 'honorary_import', apply: false }, honCheck);
+    if (!r) return;
+    showHon(r);
+    honApply.disabled = !r.count;
+    say(true, r.text);
+  });
+  honApply.addEventListener('click', async () => {
+    if (!window.confirm('要把這些登記收進「申請審核」嗎？（還不會編號、不會寄信，核准時才會）')) return;
+    const r = await run({ tool: 'honorary_import', apply: true }, honApply);
+    if (!r) return;
+    showHon(r);
+    honApply.disabled = true;
+    say(true, r.text);
+  });
+  honBar.append(honCheck, honApply, honOut);
 
   // 補空白的會籍起訖日
   const dateBar = card('補會籍起訖日（空白的才補）',
