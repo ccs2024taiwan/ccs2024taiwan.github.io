@@ -34,6 +34,9 @@ export const objects = [
       F('line_id', 'LINE ID', 'text', { ...stf, from: 'line_id',
         help: '在「連結 LINE」那裡看得到怎麼取得；本人私訊小幫手「#綁定 會員編號 手機末三碼」也會自動填上' }),
       // 填了職稱就算現任理監事：理監事群組的 LINE 指令、開會通知的收件對象都看這一欄
+      // 榮譽會員在官網顯示的頭銜（例：台灣物業管理學會理事長）
+      F('title', '頭銜', 'text', { ...pub, ...list, from: 'title', only: { field: 'type', has: '榮譽' },
+        help: '只有榮譽會員用得到：官網的榮譽會員名單會顯示姓名與這個頭銜' }),
       F('officer', '理監事職稱', 'select', { ...stf, ...list, from: 'officer',
         options: { items: ['理事長', '副理事長', '常務理事', '理事', '常務監事', '監事', '候補理事', '候補監事', '秘書長'], facet: 1 },
         help: '卸任就把這一欄清空（LINE 的理監事身分會跟著失效）' }),
