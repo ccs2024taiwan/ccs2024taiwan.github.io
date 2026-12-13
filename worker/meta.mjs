@@ -21,7 +21,7 @@ export const objects = [
       F('id', '會員編號', 'sequence', { ...pub, ...list, ...locked, from: 'id', options: { rule: '{city}{seq:5}' } }),
       F('name', '姓名', 'text', { ...pub, ...list, ...req, ...tracked, from: 'name', help: '團體會員取團體名稱；官網名單依「名單公開方式」顯示或匿名' }),
       F('type', '類別', 'select', { ...pub, ...list, ...req, from: 'type', options: { items: ['個人會員', '個人會員（永久）', '團體會員', '贊助會員', '榮譽會員'] } }),
-      F('status', '會員狀態', 'select', { ...pub, ...list, from: 'status', options: { items: ['待審核', '待繳費', '新入會', '續會', '停權', '已停權', '退出', '除籍', '榮譽', '未通過', '不通過', '無回應', '失效'],
+      F('status', '會員狀態', 'select', { ...pub, ...list, from: 'status', options: { items: ['待審核', '待繳費', '已繳費', '新入會', '續會', '停權', '已停權', '退出', '除籍', '榮譽', '未通過', '不通過', '無回應', '失效'],
         // main＝算在「會員名單」那一頁的狀態；其餘不管你打的是什麼，
         // 系統會照實際資料各開一頁（例如「已停權」「不通過」「無回應/失效」）。
         // groups＝好幾個狀態併成同一個分頁。
@@ -43,6 +43,10 @@ export const objects = [
       F('community', '居住社區', 'text', { ...pub, ...list, from: 'community', help: '榮譽會員這一欄放頭銜' }),
       F('city', '社區所在地', 'text', { ...pub, from: 'city' }),
       F('address', '戶籍或聯絡地址', 'textarea', { ...sec, from: 'address' }),
+      // 理事會決議的紀錄：沒有這一欄就不會自動發會員編號（線上付款只會記成「已繳費」等人工核准）
+      F('passed_at', '審查通過日', 'date', { ...stf, ...list, from: 'passed_at',
+        help: '理事會決議通過的日期。按「理事會審查通過」那顆按鈕會自動填，也可以手動補' }),
+      F('passed_note', '審查決議', 'text', { ...stf, from: 'passed_note', help: '例：115.12.12 理事會通訊決議，9 票同意' }),
       F('since', '會籍起始日', 'date', { ...mem, from: 'since', options: { roc: true } }),
       F('until', '會籍到期日', 'date', { ...mem, ...list, ...tracked, from: 'until', options: { roc: true }, help: '永久與榮譽會員留空' }),
       F('listing', '名單公開方式', 'select', { ...stf, from: 'listing', options: { items: ['公開', '匿名'] } }),
