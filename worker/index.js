@@ -523,7 +523,11 @@ async function api(request, env, url) {
       const row = await env.DB.prepare(
         'SELECT COUNT(*) AS n FROM record WHERE object_id = ? AND deleted_at IS NULL AND (' + where.join(' OR ') + ')'
       ).bind(o.id, ...values).first();
-      liveById[o.id] = { label: String(spec.label || '現有'), unit: String(spec.unit || '筆'), count: (row && row.n) || 0 };
+      liveById[o.id] = {
+        label: String(spec.label || '現有'), unit: String(spec.unit || '筆'),
+        total: String(spec.total || '共'), // 底下那一行要怎麼講「建過幾筆」（書籍庫存＝印了幾本）
+        count: (row && row.n) || 0,
+      };
     }
     return ok({
       role: role,

@@ -27,6 +27,20 @@ const icon = (name) => {
   return svg;
 };
 const fmtDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '');
+
+// 訂單清單的尾巴：還沒付款又放很久的有幾筆（提醒信是 3 天、7 天各一次，所以用 14 天當「拖很久」）
+const OVERDUE_DAYS = 14;
+function overdueNote(objectId, rows) {
+  if (objectId !== 'order') return '';
+  const line = Date.now() - OVERDUE_DAYS * 86400000;
+  const old = (rows || []).filter((r) => {
+    const d = r.data || {};
+    if (!/^(待付款|已回報匯款)$/.test(String(d.status || '').trim())) return false;
+    const at = Date.parse(String(d.created || '').replace(' ', 'T'));
+    return at && at < line;
+  });
+  return old.length ? '　·　超過 ' + OVERDUE_DAYS + ' 天沒付款 ' + old.length + ' 筆' : '';
+}
 // 今天與現在（照本機時間，不要用 toISOString：台灣早上八點前會變成前一天）
 const today10 = (d) => { const x = d || new Date(); const p = (n) => ('0' + n).slice(-2); return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate()); };
 const now16 = (d) => { const x = d || new Date(); const p = (n) => ('0' + n).slice(-2); return today10(x) + ' ' + p(x.getHours()) + ':' + p(x.getMinutes()); };
@@ -408,7 +422,7 @@ function viewDash() {
     // 有「現在幾個」的（例如書籍庫存＝在庫幾本）就顯示那個，底下再註明總共建過幾筆
     const main0 = o.live ? o.live.count : o.count;
     const sub0 = o.live
-      ? o.live.label + '　共 ' + o.count + ' ' + o.live.unit
+      ? o.live.label + '（' + (o.live.total || '共') + ' ' + o.count + ' ' + o.live.unit + '）'
       : (o.sync ? '同步於 ' + fmtDate(o.sync.at) : o.here ? '正本在這裡' : '尚未同步');
     t.append(k, el('span', 'v', String(main0)), el('span', 's', sub0));
     t.addEventListener('click', () => go('o:' + o.id));
@@ -896,7 +910,7 @@ async function viewObject(objectId) {
 
     const unit = obj.id === 'order' ? ' 筆' : ' 位';
     const count = el('span', '', picked.length ? '已勾選 ' + picked.length + unit
-      : (obj.id === 'order' ? (activeStatus === '已備貨' ? '勾選後可以一次出貨（寄通知、銷庫存）' : '勾選後可以產生信封、交貨便匯入表、填收據編號')
+      : (obj.id === 'order' ? (activeStatus === '已備貨' ? '勾選後可以一次出貨（寄通知、銷庫存）' : '勾選後可以產生信封、交貨便匯入表、填收據編號，或把一直沒付款的取消掉')
         : obj.id === 'dues' ? '勾選後可以一次確認收款' : '勾選後可以複製聯絡方式'));
     count.style.cssText = 'font-size:12.5px;color:var(--muted)';
     pickBar.append(count);
@@ -955,6 +969,28 @@ async function viewObject(objectId) {
         });
         return b;
       };
+
+      // 久久不付款的訂單：勾起來一次取消。只會動「待付款／已回報匯款」那幾筆，已收款的一律跳過。
+      if (activeStatus !== '已備貨' && activeStatus !== '已出貨' && activeStatus !== '已面交') {
+        pickBar.append(shipBtn('取消訂單', 'out', async (ids, rows) => {
+          const can = rows.filter((r) => /^(待付款|已回報匯款)$/.test(String((r.data && r.data.status) || '').trim()));
+          if (!can.length) return alert('勾選的訂單都已經收款了，不能用「取消訂單」。\n已收款的要作廢請先退款，再告訴我該怎麼記。');
+          const list = can.map((r) => '・' + r.id + '　' + ((r.data && r.data.name) || '') +
+            '　' + nt((r.data && r.data.total) || 0) + ' 元　訂於 ' + fmtDate((r.data && r.data.created) || '')).join('\n');
+          if (!window.confirm('要取消這 ' + can.length + ' 筆訂單嗎？' +
+            (can.length < rows.length ? '（勾選的另外 ' + (rows.length - can.length) + ' 筆已經收款，不會動）' : '') +
+            '\n\n' + list +
+            '\n\n取消後訂單名單上不會再出現（到「全部訂單」還查得到），庫存不動，系統也不會寄信給客人。')) return;
+          const why = window.prompt('取消原因（留在訂單備註裡，客人看不到；可留空）', '逾期未付款');
+          if (why === null) return;
+          const r = await orderBulkDo('cancel', can.map((x) => x.id), { note: why.trim() });
+          if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+          alert(r.text + ((r.skipped || []).length ? '\n\n這幾筆沒有動：\n' + r.skipped.map((x) => '・' + x).join('\n') : ''));
+          Object.keys(chosen).forEach((k) => delete chosen[k]);
+          dropRowsCache();
+          viewObject(obj.id);
+        }));
+      }
 
       pickBar.append(shipBtn('產生郵局信封', 'doc', async (ids) => {
         const r = await orderBulkDo('envelope', ids);
@@ -1106,6 +1142,7 @@ async function viewObject(objectId) {
       + (statusField && mainList.length && activeStatus !== '__all'
         ? '　·　' + (activeStatus === '__main' ? '主要名單' : activeStatus) + ' ' + shown.length + ' 筆' : '')
       + (sums.length ? '　·　' + sums.join('　') : '')
+      + overdueNote(obj.id, shown)
       + '　·　' + obj.fields.length + ' 個欄位';
   };
 
@@ -5327,11 +5364,11 @@ async function viewClaimTeams() {
             tr.style.background = pendingTeam[key] ? 'var(--warn-soft)' : '';
             paintPending();
           });
-          if (pendingTeam[x.id + '|' + x.itemId]) {
-            pick.value = pendingTeam[x.id + '|' + x.itemId].team;
-            tr.style.background = 'var(--warn-soft)';
-          }
-          td.append(pick);
+          if (pendingTeam[x.id + '|' + x.itemId]) {
+            pick.value = pendingTeam[x.id + '|' + x.itemId].team;
+            tr.style.background = 'var(--warn-soft)';
+          }
+          td.append(pick);
           tr.append(td);
         });
         const th = el('th', '', '這一筆改歸哪一組');

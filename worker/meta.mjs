@@ -343,7 +343,7 @@ export const objects = [
     // count.blankWhen：舊資料沒填狀態時，來源與用途也空著才算在庫（跟庫存頁的算法一樣）
     extras: {
       sort: { field: 'seq', dir: 'asc' },
-      count: { label: '在庫＋預留', unit: '本', field: 'state', values: ['在庫', '預留'], blankWhen: ['source', 'use'] },
+      count: { label: '在庫＋預留', unit: '本', total: '印了', field: 'state', values: ['在庫', '預留'], blankWhen: ['source', 'use'] },
     },
     acl: { list: ['staff', 'board'], read: ['staff', 'board'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
