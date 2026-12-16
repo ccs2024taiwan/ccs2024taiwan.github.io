@@ -5450,7 +5450,7 @@ async function viewClaimTeams() {
 
 // ── 請款審核與撥款 ──────────────────────────────────────
 // 資料直接問 Apps Script（請款紀錄的正本在資料庫，但建議科目、合併撥款的規則都在那邊）
-const CLAIM_TABS = ['待審核', '已審核', '已付款', '不通過', '全部'];
+const CLAIM_TABS = ['待審核', '待簽核', '已審核', '已付款', '不通過', '全部'];
 
 async function viewClaimReview() {
   $('crumb').textContent = '財務 › 請款審核與撥款';
@@ -5471,9 +5471,12 @@ async function viewClaimReview() {
   if (!r || !r.ok) { sheet.append(el('p', 'err', '讀不到請款單：' + ((r && (r.message || r.error)) || '未知原因'))); return; }
   const claims = r.claims || [];
   const accounts = r.accounts || [];
+  const signLimit = Number(r.signLimit == null ? -1 : r.signLimit);
+  const signer = String(r.signer || '');
+  const signerLine = Boolean(r.signerLine);
   if (!claims.length) { info.textContent = '還沒有請款單'; return; }
 
-  let tab = claims.some((c) => c.status === '待審核') ? '待審核' : '已審核';
+  let tab = claims.some((c) => c.status === '待審核') ? '待審核' : claims.some((c) => c.status === '待簽核') ? '待簽核' : '已審核';
   const picked = {};
   const out = el('p', 'hint');
   out.hidden = true;
@@ -5650,7 +5653,15 @@ async function viewClaimReview() {
       okBtn.addEventListener('click', async () => {
         const decisions = Object.keys(picks).map((id) => ({ id: id, code: picks[id].value }));
         const drop = decisions.filter((d) => d.code === 'X').length;
-        if (!window.confirm('收據核對無誤了嗎？' + (drop ? '（其中 ' + drop + ' 項會退回）' : '') + '\n按下去會寄審核結果給請款人。')) return;
+        // 通過金額超過簽核門檻的，按下去是送理事長簽核，不是直接通知請款人
+        const okAmount = c.items.filter((it) => it.status === '待審核' && (picks[it.id] ? picks[it.id].value !== 'X' : true))
+          .reduce((t, it) => t + (Number(it.amount) || 0), 0);
+        const toSign = signLimit >= 0 && okAmount > signLimit;
+        if (!window.confirm('收據核對無誤了嗎？' + (drop ? '（其中 ' + drop + ' 項會退回）' : '') + '\n' +
+          (toSign
+            ? '通過的 ' + nt(okAmount) + ' 元超過簽核門檻 ' + nt(signLimit) + ' 元：按下去會用 LINE 送給' +
+              (signer ? signer : '理事長') + '簽核，他按「同意」之後才會通知請款人、才能撥款。'
+            : '按下去會寄審核結果給請款人。'))) return;
         const res = await run({ tool: 'claim_approve', id: c.id, decisions: decisions, reviewer: reviewer ? reviewer.value.trim() : '' }, okBtn);
         if (!res) return;
         say(true, res.text);
@@ -5658,6 +5669,49 @@ async function viewClaimReview() {
       });
       bar.append(okBtn);
     }
+
+    // 等理事長用 LINE 按「同意」的單：可以再送一次，或他當面簽了由你代記
+    if (c.status === '待簽核') {
+      wrap.append(hint('已經送給' + (signer || '理事長') + '簽核' + (signerLine ? '（LINE 私訊）' : '（他還沒綁 LINE，請自己聯絡他）') +
+        '。他按「同意」之後才會通知請款人、才能撥款；超過 3 天沒簽，小幫手會自動再提醒他一次。'));
+      const againBtn = el('button', 'btn');
+      againBtn.type = 'button';
+      againBtn.append(icon('mic'), el('span', '', '再送一次 LINE'));
+      againBtn.addEventListener('click', async () => {
+        const res = await run({ tool: 'claim_sign_push', id: c.id }, againBtn);
+        if (!res) return;
+        say(true, res.text);
+      });
+      bar.append(againBtn);
+
+      const didBtn = el('button', 'btn pri');
+      didBtn.type = 'button';
+      didBtn.append(icon('check'), el('span', '', '理事長已簽核（代記）'));
+      didBtn.addEventListener('click', async () => {
+        const who = window.prompt('簽核人姓名（當面簽、電話或 LINE 口頭同意都可以，這個名字會印在黏存單上）：', signer || '');
+        if (who === null || !who.trim()) return;
+        if (!window.confirm(who.trim() + ' 確實已經同意這張 ' + money(c.total) + ' 的請款嗎？\n按下去會變成已審核、通知請款人，接著就可以撥款。')) return;
+        const res = await run({ tool: 'claim_sign_ok', id: c.id, signer: who.trim() }, didBtn);
+        if (!res) return;
+        say(true, res.text);
+        setTimeout(viewClaimReview, 1200);
+      });
+      bar.append(didBtn);
+
+      const backBtn = el('button', 'btn quiet');
+      backBtn.type = 'button';
+      backBtn.append(icon('out'), el('span', '', '理事長退回（代記）'));
+      backBtn.addEventListener('click', async () => {
+        const why = window.prompt('退回的原因（會寄給請款人）：', '');
+        if (why === null) return;
+        const res = await run({ tool: 'claim_sign_no', id: c.id, signer: signer, reason: why.trim() }, backBtn);
+        if (!res) return;
+        say(true, res.text);
+        setTimeout(viewClaimReview, 1200);
+      });
+      bar.append(backBtn);
+    }
+    if (c.signedBy) wrap.append(hint('理事長簽核：' + c.signedBy + (c.signedAt ? '　' + c.signedAt : '') + '（黏存單的理事長欄會印出來）'));
 
     if (c.status !== '已付款' && c.status !== '不通過') {
       const noBtn = el('button', 'btn quiet');
