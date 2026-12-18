@@ -5772,6 +5772,25 @@ async function viewClaimReview() {
     }
 
     // 等理事長用 LINE 按「同意」的單：可以再送一次，或他當面簽了由你代記
+    // 有被退回的品項：填錯的可以自己改完重審，不用叫志工重送整張
+    const dropped = c.items.filter((it) => it.status === '不通過');
+    if (dropped.length && c.status !== '已付款') {
+      const backBtn = el('button', 'btn');
+      backBtn.type = 'button';
+      backBtn.append(icon('rows'), el('span', '', '退回的改回待審核（' + dropped.length + '）'));
+      backBtn.addEventListener('click', async () => {
+        if (!window.confirm('要把這 ' + dropped.length + ' 個被退回的品項改回「待審核」嗎？\n\n' +
+          dropped.map((it) => '・' + it.name + '　' + money(it.amount)).join('\n') +
+          '\n\n改回來之後，你可以點那一筆把金額、品名、科目改正，再按一次「審核通過」。\n' +
+          '系統不會通知請款人。')) return;
+        const res = await run({ tool: 'claim_reopen', id: c.id, ids: dropped.map((it) => String(it.id)) }, backBtn);
+        if (!res) return;
+        say(true, res.text);
+        setTimeout(viewClaimReview, 1200);
+      });
+      bar.append(backBtn);
+    }
+
     if (c.status === '待簽核') {
       wrap.append(hint('已經送給' + (signer || '理事長') + '簽核' + (signerLine ? '（LINE 私訊）' : '（他還沒綁 LINE，請自己聯絡他）') +
         '。他按「同意」之後才會通知請款人、才能撥款；超過 3 天沒簽，小幫手會自動再提醒他一次。'));
