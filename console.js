@@ -1209,7 +1209,8 @@ async function viewObject(objectId) {
     if (canPick) tr.append(el('th'));
     cols.forEach((f) => {
       const th = el('th', /money|number/.test(f.type) ? 'num' : '', f.label);
-      th.style.position = 'relative';
+      // 拉寬用的把手貼在這一格裡（grip 是 absolute），靠的是 CSS 裡 thead th 的 position:sticky——
+      // 那本來就是「定位過的」元素。這裡以前寫 th.style.position='relative'，把 sticky 蓋掉，表頭就黏不住了（2026-12-18 修）。
       const w = pref.width && pref.width[f.key];
       if (w) th.style.width = w + 'px';
       // 右邊界：按住往左右拉就能調寬
@@ -2873,7 +2874,7 @@ function makeResizable(table, key) {
   ths.forEach((th, i) => {
     const saved = pref.width && pref.width[i];
     if (saved) th.style.width = saved + 'px';
-    th.style.position = 'relative';
+    // 同上：不要寫 position，不然會蓋掉 CSS 給表頭的 sticky
     const grip = el('span');
     grip.title = '按住往左右拉可以調整欄寬（雙擊回到自動）';
     grip.style.cssText = 'position:absolute;top:0;right:-4px;width:9px;height:100%;cursor:col-resize;user-select:none;border-right:2px solid transparent';

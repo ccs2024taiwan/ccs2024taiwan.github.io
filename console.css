@@ -119,7 +119,8 @@ h1.page{font-family:"Noto Serif TC",serif;font-weight:600;font-size:22px;margin:
 .tw{overflow:auto;margin:0 -4px;max-height:calc(100dvh - 230px)}
 table{border-collapse:collapse;width:100%;font-size:13.5px}
 th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
-thead th{position:sticky;top:0;z-index:2;background:var(--panel)}
+/* 表頭一定要黏住：寫 !important 是因為拉欄寬的程式曾經用 inline style 把它蓋掉，表頭就跟著捲走了 */
+thead th{position:sticky !important;top:0;z-index:2;background:var(--panel)}
 /* 表格的字一律不換行：塞不下就用「…」收起來（滑過去看得到全文，點進去是完整的） */
 td{padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}
 td.wrap-ok{min-width:160px}
@@ -310,7 +311,7 @@ tbody tr:hover td{background:var(--sub)}
   body.printing .print-target .no-print{display:none}
   body.printing .print-target table{width:100%;border-collapse:collapse;font-size:12px}
   body.printing .print-target th,body.printing .print-target td{border:1px solid #777;padding:6px 8px;white-space:normal;max-width:none;color:#000;background:#fff}
-  body.printing .print-target thead th{font-weight:700}
+  body.printing .print-target thead th{font-weight:700;position:static !important}
   body.printing .print-target thead{display:table-header-group}
   body.printing .print-target tr{page-break-inside:avoid}
   body.printing .print-target .tw{max-height:none;overflow:visible;margin:0}
