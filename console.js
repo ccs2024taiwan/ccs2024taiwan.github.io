@@ -264,7 +264,10 @@ function fitTables() {
     if (!tw.querySelector('thead')) return;
     if (tw.closest('.drawer')) return;        // 抽屜裡的小表格不限高
     if (tw.closest('.sign-sheet')) return;    // 簽到表要整張印出來
-    const top = tw.getBoundingClientRect().top;
+    // 表格的高度上限＝從它所在的位置算到視窗底部。
+    // 捲動之後表格的上緣會跑到工作區上面去，這時候要改用工作區的上緣來算，
+    // 不然算出來的高度會愈捲愈大、表格超出畫面，整頁跟著捲，表頭就被捲掉了（2026-12-18 修）。
+    const top = Math.max(tw.getBoundingClientRect().top, main.getBoundingClientRect().top);
     const space = window.innerHeight - top - 16;
     tw.style.maxHeight = Math.max(220, Math.round(space)) + 'px';
   });
@@ -879,7 +882,8 @@ async function viewObject(objectId) {
   // 像請款品項那種一列是一個花費的，就算有 Email 也不該出現複製名單的工具。
   const contactFields = obj.fields.filter((f) => (f.type === 'email' || f.type === 'phone') && f.options && f.options.contact);
   // 哪幾頁要出現勾選框：有聯絡方式的名單（複製 Email）、訂單（出貨）、會費繳納（一次確認收款）
-  const canPick = contactFields.length > 0 || obj.id === 'order' || obj.id === 'dues';
+  // 可以勾選的情況：有聯絡方式可以複製、訂單、會費，或我刪得掉這一種資料（勾起來一次刪）
+  const canPick = contactFields.length > 0 || obj.id === 'order' || obj.id === 'dues' || canDelete(obj);
   let lastShown = [];
   const pickBar = el('div');
   pickBar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px';
@@ -911,7 +915,9 @@ async function viewObject(objectId) {
     const unit = obj.id === 'order' ? ' 筆' : ' 位';
     const count = el('span', '', picked.length ? '已勾選 ' + picked.length + unit
       : (obj.id === 'order' ? (activeStatus === '已備貨' ? '勾選後可以一次出貨（寄通知、銷庫存）' : '勾選後可以產生信封、交貨便匯入表、填收據編號，或把一直沒付款的取消掉')
-        : obj.id === 'dues' ? '勾選後可以一次確認收款' : '勾選後可以複製聯絡方式'));
+        : obj.id === 'dues' ? '勾選後可以一次確認收款'
+        : contactFields.length ? '勾選後可以複製聯絡方式' + (canDelete(obj) ? '，或把勾起來的刪掉' : '')
+        : '勾選後可以把勾起來的刪掉'));
     count.style.cssText = 'font-size:12.5px;color:var(--muted)';
     pickBar.append(count);
 
@@ -1040,6 +1046,33 @@ async function viewObject(objectId) {
           viewObject(obj.id);
         }));
       }
+    }
+
+    // 刪除：只有秘書長看得到。勾幾筆就刪幾筆（標記成已刪除，救得回來）
+    if (canDelete(obj)) {
+      const delBtn = el('button', 'btn quiet');
+      delBtn.type = 'button';
+      delBtn.disabled = !picked.length;
+      delBtn.append(icon('out'), el('span', '', '刪除'));
+      delBtn.addEventListener('click', async () => {
+        const list = Object.keys(chosen).map((id) => chosen[id]);
+        if (!list.length) return;
+        const names = list.map((r) => '・' + (r.title || r.id)).join('\n');
+        if (!window.confirm('要刪掉這 ' + list.length + (obj.id === 'order' ? ' 筆' : ' 位') + '嗎？\n\n' + names +
+          '\n\n資料不會真的消失，會標記成已刪除，需要的話救得回來。')) return;
+        delBtn.disabled = true;
+        const bad = [];
+        for (const r of list) {
+          const res = await db('remove', { object: obj.id, id: r.id });
+          if (!res.ok) bad.push((r.title || r.id) + '：' + (res.message || res.error));
+        }
+        delBtn.disabled = false;
+        dropRowsCache(obj.id);
+        Object.keys(chosen).forEach((k) => delete chosen[k]);
+        if (bad.length) alert('有 ' + bad.length + ' 筆刪不掉：\n' + bad.join('\n'));
+        go(current);
+      });
+      pickBar.append(delBtn);
     }
 
     if (picked.length) {
@@ -1399,6 +1432,12 @@ function showDetail(obj, row, box) {
       delBtn.append(icon('out'), el('span', '', '刪除'));
       delBtn.addEventListener('click', () => removeRecord(obj, row));
       bar0.append(delBtn);
+    } else if (ME && ME.role !== 'admin') {
+      // 找不到刪除鍵的時候，至少說得出為什麼
+      const why = el('span', 'hint');
+      why.style.cssText = 'font-size:12px;align-self:center';
+      why.textContent = '（刪除只有秘書長能用：你現在的身分是' + (ME.role === 'board' ? '理監事' : ME.role === 'staff' ? '工作人員' : ME.role) + '）';
+      bar0.append(why);
     }
     if (!host) box.append(bar0);
   } else if (obj.source && obj.source.indexOf('sheet:') === 0) {
