@@ -1502,6 +1502,52 @@ function actionButton(a, obj, row, primary) {
   return b;
 }
 
+// 動作做完的回報：用抽屜顯示而不是 alert，因為有些回報（例如「送理事會審核」要貼到 LINE 的那一段）
+// 需要整段複製；瀏覽器的 alert 不給選取也不給複製（2026-12-19 補）。
+function resultDrawer(title, text, tip) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', title));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  if (tip) d.body.append(hint(tip));
+  const area = el('textarea');
+  area.value = String(text || '');
+  area.rows = Math.min(22, Math.max(6, String(text || '').split('\n').length + 2));
+  area.readOnly = true;
+  area.style.cssText = 'font:inherit;font-size:13.5px;line-height:1.8;padding:10px 12px;border:1px solid var(--line);' +
+    'border-radius:8px;background:var(--sub);color:var(--ink);width:100%;resize:vertical;white-space:pre-wrap';
+  area.addEventListener('focus', () => area.select());
+  d.body.append(area);
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const msg = el('p', 'hint');
+  msg.hidden = true;
+  const copy = el('button', 'btn pri');
+  copy.type = 'button';
+  copy.append(icon('doc'), el('span', '', '複製全部'));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(area.value);
+      msg.hidden = false; msg.className = 'hint'; msg.textContent = '複製好了，直接貼到 LINE 或信件就可以。';
+    } catch (err) {
+      area.focus(); area.select();
+      msg.hidden = false; msg.className = 'err'; msg.textContent = '瀏覽器不讓我直接複製，已經幫你選起來了，請按 Ctrl+C。';
+    }
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.addEventListener('click', () => d.hide());
+  bar.append(copy, close);
+  d.body.append(bar, msg);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+  setTimeout(() => area.focus(), 60);
+  return d;
+}
+
 async function runAction(a, obj, row, button) {
   let note = null;
   if (a.note) {
@@ -1528,7 +1574,14 @@ async function runAction(a, obj, row, button) {
     return;
   }
   dropRowsCache(obj.id);
-  alert(label + '：' + (result.message || '已處理。'));
+  const text = String(result.message || '已處理。');
+  // 多行的回報多半是要拿去貼的（送理事會審核的那段、繳費通知內容…）：用可以選取、可以複製的視窗
+  if (text.indexOf('\n') !== -1 || text.length > 120) {
+    resultDrawer(label + '　' + a.label, text, '下面這段可以整段複製，貼到 LINE 或信件裡。');
+    if (current === 'approvals') viewApprovals(); else go(current);
+    return;
+  }
+  alert(label + '：' + text);
   if (drawerEls) drawerEls.hide();
   if (current === 'approvals') viewApprovals(); else go(current);
 }
