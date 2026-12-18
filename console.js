@@ -1882,7 +1882,13 @@ async function viewApprovals() {
   buildNav();
   document.querySelectorAll('.nav').forEach((b) => b.classList.toggle('on', b.dataset.key === 'approvals'));
   sub.textContent = result.rows.length + ' 件等著處理';
-  sheet.append(hint('這一頁只放「等你下一步動作」的東西：' +
+  if (result.stale) {
+    const warn = el('p', 'err');
+    warn.textContent = '設定庫還沒更新，這一頁現在用的是舊的判斷方式（所以狀態還空白的新申請、請款不一定看得到）。' +
+      '請到試算表按「同步 → 更新設定庫」，再回來重新整理。';
+    sheet.append(warn);
+  }
+  sheet.append(hint(result.stale ? '更新設定庫之後，這一頁只會放「等你下一步動作」的東西。' : '這一頁只放「等你下一步動作」的東西：' +
     (result.kinds || []).map((k) => k.label + '（' + k.statuses.concat(k.blank ? ['還沒填狀態的'] : []).join('、') + '）').join('　·　') +
     '。等對方付款、等理事長簽核那種不算，參考用的名單（例如潛在會員）也不會進來。'));
   if (!result.rows.length) { sheet.append(el('div', 'empty', '目前沒有等你處理的事情。')); return; }

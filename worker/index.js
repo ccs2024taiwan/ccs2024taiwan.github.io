@@ -1134,7 +1134,16 @@ async function api(request, env, url) {
       parts.push('(object_id = ? AND (' + bits.join(' OR ') + '))');
       binds.push(...mineBinds);
     });
-    if (!parts.length) return ok({ words: words, rows: [] });
+    // 設定庫還沒更新（沒有任何一種資料登記 extras.todo）時，退回舊的判斷方式，
+    // 不然這一頁會整個空白，看起來像「沒事要做」——那比列錯還危險。
+    let stale = false;
+    if (!parts.length) {
+      stale = true;
+      const allowed = meta.objects.filter((o) => canList(o, role, who)).map((o) => o.id);
+      if (!allowed.length || !words.length) return ok({ words: words, stale: stale, kinds: [], rows: [] });
+      parts.push('(status IN (' + words.map(() => '?').join(',') + ') AND object_id IN (' + allowed.map(() => '?').join(',') + '))');
+      binds.push(...words, ...allowed);
+    }
     const rows = await env.DB.prepare(
       'SELECT object_id, id, title, status, updated_at FROM record WHERE deleted_at IS NULL AND (' + parts.join(' OR ') + ') ORDER BY updated_at DESC LIMIT 300'
     ).bind(...binds).all();
@@ -1142,6 +1151,7 @@ async function api(request, env, url) {
     meta.objects.forEach((o) => (labels[o.id] = { label: o.label, icon: o.icon }));
     return ok({
       words: words,
+      stale: stale, // true＝設定庫還沒更新，現在用的是舊的判斷方式
       // 這一頁收了哪幾種資料、各自在等什麼（管理台拿來寫說明）
       kinds: mine.map((o) => {
         const spec = o.extras.todo === true ? {} : o.extras.todo;
