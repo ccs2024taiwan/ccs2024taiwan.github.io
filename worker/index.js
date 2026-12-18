@@ -782,7 +782,11 @@ async function api(request, env, url) {
     const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
     // 連電話 Email 都沒有的（有些名單只留名字），改用「名字＋一樣沒有聯絡方式」當作同一個人，
     // 不然每匯入一次就多一筆。有聯絡方式的不會走這條，免得同名同姓被誤併。
-    const bare = (d) => !keys.some((k) => norm(d[k]));
+    // 沒有指定比對欄位（dedupe 空的）＝這一批本來就不要比對，一律新增。
+    // 以前這裡少了 keys.length 這個條件，變成「每一筆都算沒有聯絡方式」，
+    // 於是改用標題欄去比對——志工送的請款品項只要品名跟舊的一樣（停車費、誤餐費…），
+    // 就會被併進那一筆舊紀錄，新的請款單等於憑空消失（2026-12-19 查出來）。
+    const bare = (d) => keys.length > 0 && !keys.some((k) => norm(d[k]));
     (existing.results || []).forEach((r) => {
       const d = parse(r.data) || {};
       keys.forEach((k) => { const v = norm(d[k]); if (v) index[k + ':' + v] = { id: r.id, data: d }; });
