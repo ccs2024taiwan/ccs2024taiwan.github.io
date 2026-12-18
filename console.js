@@ -7306,19 +7306,81 @@ async function viewAudit() {
   const sheet = el('div', 'sheet');
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
-  const result = await db('audit');
+  const result = await db('audit?limit=300');
   if (!result.ok) { sub.textContent = ''; sheet.append(el('p', 'err', '讀不到：' + (result.message || result.error))); return; }
-  sub.textContent = result.rows.length + ' 筆';
-  sheet.append(hint('誰、什麼時候、改了什麼，連改前改後都留著。目前記錄設定與文案的修改；等管理台開放改資料之後，資料的異動也會進來。'));
-  if (!result.rows.length) {
-    sheet.append(el('div', 'empty', '還沒有紀錄。到「系統設定 → 設定與文案」改一項，這裡就會出現。'));
+  const rows = result.rows || [];
+  sub.textContent = rows.length + ' 筆';
+  sheet.append(hint('誰、什麼時候、改了什麼，連改前改後都留著。最多留最近 300 筆。' +
+    '「批次匯入」那幾列是志工送請款、系統帶出席紀錄時寫的：「併掉」不是 0 就代表那一次有紀錄沒有被存成新的一筆。'));
+  if (!rows.length) {
+    sheet.append(el('div', 'empty', '還沒有紀錄。'));
     return;
   }
-  const short = (v) => { const t = v == null ? '' : typeof v === 'object' ? (v.value != null ? String(v.value) : JSON.stringify(v)) : String(v); return t.length > 60 ? t.slice(0, 60) + '…' : t; };
-  sheet.append(tableOf(['時間', '誰', '動作', '對象', '改前', '改後'], result.rows.map((r) => [
-    mono(fmtDate(r.at)), r.who || '', tagOf(r.action === 'delete' ? 'alert' : r.action === 'create' ? 'ok' : 'plain', { update: '修改', create: '新增', delete: '刪除', restore: '還原' }[r.action] || r.action),
-    r.target || r.scope, short(r.before), short(r.after),
-  ])));
+
+  const actionLabel = (a) => ({ update: '修改', create: '新增', delete: '刪除', restore: '還原', import: '批次匯入' }[a] || a);
+  // 批次匯入的「改後」是 {created, merged, skipped}：講人話，併掉不是 0 就標紅
+  const afterCell = (r) => {
+    const v = r.after;
+    if (v && typeof v === 'object' && v.created != null && v.merged != null) {
+      const span = el('span', '', '新增 ' + v.created + '　併掉 ' + v.merged + (v.skipped ? '　略過 ' + v.skipped : ''));
+      if (Number(v.merged) > 0) span.style.cssText = 'color:var(--alert);font-weight:600';
+      return span;
+    }
+    return shortText(v);
+  };
+  const shortText = (v) => {
+    const t = v == null ? '' : typeof v === 'object' ? (v.value != null ? String(v.value) : JSON.stringify(v)) : String(v);
+    const span = el('span', '', t.length > 60 ? t.slice(0, 60) + '…' : t);
+    if (t.length > 60) span.title = t;
+    return span;
+  };
+  const textOf = (r) => [fmtDate(r.at), r.who, actionLabel(r.action), r.action, r.scope, r.target,
+    r.before == null ? '' : JSON.stringify(r.before), r.after == null ? '' : JSON.stringify(r.after)]
+    .map((x) => String(x == null ? '' : x)).join(' ').toLowerCase();
+
+  // 搜尋＋快速篩選：留痕以前只能從頭看到尾，要找一件事很難
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px';
+  const q = el('input');
+  q.type = 'search';
+  q.placeholder = '搜尋（姓名、動作、資料種類、內容…）';
+  q.style.cssText = 'font:inherit;font-size:13px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:260px;flex:1';
+  bar.append(q);
+  let only = '';
+  const chips = [['', '全部'], ['import', '批次匯入'], ['merged', '只看有併掉的'], ['delete', '刪除'], ['update', '修改']];
+  const chipEls = [];
+  chips.forEach((c) => {
+    const b = el('button', 'tab');
+    b.type = 'button';
+    b.append(el('span', '', c[1]));
+    b.addEventListener('click', () => { only = c[0]; chipEls.forEach((x, i) => x.classList.toggle('on', chips[i][0] === only)); paint(); });
+    chipEls.push(b);
+    bar.append(b);
+  });
+  chipEls[0].classList.add('on');
+  sheet.append(bar);
+
+  const holder = el('div');
+  sheet.append(holder);
+  const paint = () => {
+    const keyword = q.value.trim().toLowerCase();
+    const shown = rows.filter((r) => {
+      if (only === 'import' && r.action !== 'import') return false;
+      if (only === 'merged' && !(r.after && typeof r.after === 'object' && Number(r.after.merged) > 0)) return false;
+      if (only && only !== 'import' && only !== 'merged' && r.action !== only) return false;
+      return !keyword || textOf(r).indexOf(keyword) !== -1;
+    });
+    sub.textContent = shown.length + ' 筆' + (shown.length !== rows.length ? '（共 ' + rows.length + '）' : '');
+    holder.replaceChildren();
+    if (!shown.length) { holder.append(el('div', 'empty', '沒有符合的紀錄。')); return; }
+    holder.append(tableOf(['時間', '誰', '動作', '對象', '改前', '改後'], shown.map((r) => [
+      mono(fmtDate(r.at)), r.who || '',
+      tagOf(r.action === 'delete' ? 'alert' : r.action === 'create' ? 'ok' : 'plain', actionLabel(r.action)),
+      r.target || r.scope, shortText(r.before), afterCell(r),
+    ])));
+  };
+  q.addEventListener('input', paint);
+  paint();
 }
 
 // ── 收據紀錄（財務 → 收據紀錄）────────────────────────────
