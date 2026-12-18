@@ -120,7 +120,10 @@ const ERROR_MESSAGES = {
   archive_too_many_featured: '精選照片最多 20 張，請先取消其他張。',
   invalid_name: '姓名看起來不完整（含注音或沒有文字），請確認輸入法有選字後再送出。',
 };
-const errorMessage = (code) => ERROR_MESSAGES[code] || '系統忙碌中，請稍後再試。';
+// 認得的錯誤就講人話；不認得的（例如系統出錯）要把代號顯示出來，秘書處才知道要問什麼
+const errorMessage = (code) => ERROR_MESSAGES[code] ||
+  '系統出了點狀況，這一筆沒有送出去。秘書處已經收到通知，也可以加 LINE「寓委聯小幫手」直接找我們。' +
+  '（代碼：' + String(code || '沒有代碼') + '）';
 
 // Apps Script 不支援 CORS 預檢，所以用 text/plain 送 JSON。
 const callApi = async (payload) => {
