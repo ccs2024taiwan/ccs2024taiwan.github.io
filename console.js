@@ -1829,8 +1829,10 @@ async function viewApprovals() {
   buildNav();
   document.querySelectorAll('.nav').forEach((b) => b.classList.toggle('on', b.dataset.key === 'approvals'));
   sub.textContent = result.rows.length + ' 件等著處理';
-  sheet.append(hint('這裡集中所有「還沒處理完」的申請。判斷依據是狀態欄的字詞，清單放在試算表「設定」的〈待辦狀態〉，你可以自己增減，不用改程式。目前認的是：' + result.words.join('、')));
-  if (!result.rows.length) { sheet.append(el('div', 'empty', '目前沒有待處理的申請。')); return; }
+  sheet.append(hint('這一頁只放「等你下一步動作」的東西：' +
+    (result.kinds || []).map((k) => k.label + '（' + k.statuses.concat(k.blank ? ['還沒填狀態的'] : []).join('、') + '）').join('　·　') +
+    '。等對方付款、等理事長簽核那種不算，參考用的名單（例如潛在會員）也不會進來。'));
+  if (!result.rows.length) { sheet.append(el('div', 'empty', '目前沒有等你處理的事情。')); return; }
 
   const byKind = {};
   result.rows.forEach((r) => { (byKind[r.object_id] = byKind[r.object_id] || []).push(r); });
@@ -1842,7 +1844,7 @@ async function viewApprovals() {
     sheet.append(title);
     const obj = (META.objects || []).find((o) => o.id === objectId);
     const table = tableOf(['編號', '內容', '狀態', '最後更新', ''], rows.map((r) => [
-      mono(r.id), r.title || '', tagOf('warn', r.status || ''), mono(fmtDate(r.updated_at)), '',
+      mono(r.id), r.title || '', tagOf('warn', r.status || '新送來的'), mono(fmtDate(r.updated_at)), '',
     ]));
     // 點一列就從右邊滑出完整內容；最後一欄直接放可以按的動作，常用的不必先點開
     Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {

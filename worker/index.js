@@ -1106,21 +1106,47 @@ async function api(request, env, url) {
 
   if (path === 'pending') {
     if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
+    // 哪些算「等我動作」是每一種資料自己登記的（設定庫 extras.todo）：
+    // 有登記才會出現在這一頁，所以像潛在會員那種「參考資料」不會來吵。
+    // 沒有登記 statuses 的就沿用〈待辦狀態〉那串字詞。blank:true＝狀態還空白的也算（例如剛送進來的入會申請）。
     const row = await env.DB.prepare('SELECT value FROM settings WHERE "key" = ?').bind('待辦狀態').first();
     const words = String((row && row.value) || '待審核,待審,待確認,待繳費,已回報,已回報匯款,待對帳,待核准,待回覆,待聯絡')
-      .split(/[s,，、;；]+/).filter(Boolean);
+      .split(/[\s,，、;；]+/).filter(Boolean);
     const meta = await loadMeta(env);
-    const allowed = meta.objects.filter((o) => canList(o, role, who)).map((o) => o.id);
-    if (!allowed.length || !words.length) return ok({ words: words, rows: [] });
-    const marks = words.map(() => '?').join(',');
-    const objMarks = allowed.map(() => '?').join(',');
+    const mine = meta.objects.filter((o) => canList(o, role, who) && o.extras && o.extras.todo);
+    const parts = [];
+    const binds = [];
+    mine.forEach((o) => {
+      const spec = o.extras.todo === true ? {} : o.extras.todo;
+      const list = (Array.isArray(spec.statuses) && spec.statuses.length ? spec.statuses : words).filter((x) => String(x || '').trim());
+      const bits = [];
+      const mineBinds = [o.id];
+      if (list.length) {
+        bits.push('status IN (' + list.map(() => '?').join(',') + ')');
+        mineBinds.push(...list);
+      }
+      if (spec.blank) bits.push("COALESCE(status, '') = ''");
+      if (!bits.length) return;
+      parts.push('(object_id = ? AND (' + bits.join(' OR ') + '))');
+      binds.push(...mineBinds);
+    });
+    if (!parts.length) return ok({ words: words, rows: [] });
     const rows = await env.DB.prepare(
-      'SELECT object_id, id, title, status, updated_at FROM record WHERE deleted_at IS NULL AND status IN (' + marks + ') AND object_id IN (' + objMarks + ') ORDER BY updated_at DESC LIMIT 300'
-    ).bind(...words, ...allowed).all();
+      'SELECT object_id, id, title, status, updated_at FROM record WHERE deleted_at IS NULL AND (' + parts.join(' OR ') + ') ORDER BY updated_at DESC LIMIT 300'
+    ).bind(...binds).all();
     const labels = {};
     meta.objects.forEach((o) => (labels[o.id] = { label: o.label, icon: o.icon }));
     return ok({
       words: words,
+      // 這一頁收了哪幾種資料、各自在等什麼（管理台拿來寫說明）
+      kinds: mine.map((o) => {
+        const spec = o.extras.todo === true ? {} : o.extras.todo;
+        return {
+          object: o.id, label: o.label,
+          statuses: (Array.isArray(spec.statuses) && spec.statuses.length ? spec.statuses : words).filter(Boolean),
+          blank: Boolean(spec.blank), note: String(spec.note || ''),
+        };
+      }),
       rows: (rows.results || []).map((r) => Object.assign({}, r, labels[r.object_id] || { label: r.object_id, icon: 'rows' })),
     });
   }

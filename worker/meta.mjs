@@ -16,6 +16,7 @@ export const objects = [
   {
     id: 'member', label: '會員', label_plural: '會員名單', icon: 'user', sort: 10,
     id_rule: '{city}{seq:5}', title_field: 'name', source: 'd1',
+    extras: { todo: { statuses: ['待審核', '已繳費'], blank: true, note: '新申請（狀態空白）要送理事會審核；已繳費的要按核准入會' } },
     acl: { list: ['member', 'volunteer', 'staff'], read: ['member', 'volunteer', 'staff'], create: ['staff'], update: ['staff'], delete: ['admin'], export: ['staff'] },
     fields: [
       F('id', '會員編號', 'sequence', { ...pub, ...list, ...locked, from: 'id', options: { rule: '{city}{seq:5}' } }),
@@ -134,6 +135,7 @@ export const objects = [
   {
     id: 'dues', label: '會費繳納', icon: 'coin', sort: 20,
     id_rule: 'D{member}{roc}{plan}', title_field: 'member_name', source: 'd1',
+    extras: { todo: { statuses: ['待對帳'], note: '會費回報等我對帳' } },
     acl: { list: ['staff'], read: ['member', 'staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('created', '回報時間', 'datetime', { ...stf, ...list, from: '回報時間' }),
@@ -158,7 +160,8 @@ export const objects = [
   {
     id: 'order', label: '訂單', icon: 'shop', sort: 30,
     id_rule: 'B{yyMMdd}{seq:3}', title_field: 'name', source: 'd1',
-    extras: { sort: { field: 'created', dir: 'desc' } }, // 清單預設：最新的訂單在第一列
+    extras: {
+      todo: { statuses: ['已回報匯款'], note: '客人說匯款了，等我對帳確認收款' }, sort: { field: 'created', dir: 'desc' } }, // 清單預設：最新的訂單在第一列
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('id', '訂單編號', 'text', { ...stf, ...list, ...req, from: '訂單編號' }),
@@ -234,7 +237,8 @@ export const objects = [
     // 課程報名：一列一個人（含他帶的朋友人數）。正本在 D1。
     id: 'registration', label: '課程報名', icon: 'cal', sort: 42,
     id_rule: 'R{yyMMdd}{seq:3}', title_field: 'name', source: 'd1',
-    extras: { sort: { field: 'created', dir: 'desc' } },
+    extras: {
+      todo: { statuses: ['已回報匯款'], note: '報名費回報等我確認' }, sort: { field: 'created', dir: 'desc' } },
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('id', '報名編號', 'text', { ...stf, ...list, ...req, from: '報名編號' }),
@@ -304,6 +308,7 @@ export const objects = [
     // 請款品項：「志工請款紀錄」一列就是一個品項，用「請款單號＋品項序」當鍵
     id: 'claim_item', label: '請款品項', icon: 'rows', sort: 51,
     source: 'd1', title_field: 'name', legacySync: { sheet: '志工請款紀錄', key: ['claim_id', 'seq'] },
+    extras: { todo: { statuses: ['待審核'], note: '請款等我審科目' } },
     acl: { list: ['volunteer', 'staff', 'board'], read: ['volunteer', 'staff', 'board'], create: ['volunteer'], update: ['staff', 'owner'], delete: ['admin'] },
     fields: [
       F('claim_id', '請款單號', 'text', { ...stf, ...list, ...req, from: '請款單號' }),
@@ -419,6 +424,7 @@ export const objects = [
     id: 'work', label: '工作進度', icon: 'rows', sort: 66,
     // 2026-11-18 搬到 D1：正本在這裡，試算表「工作進度」已改名「（舊）」
     title_field: 'item', source: 'd1',
+    extras: { todo: { statuses: ['延宕'], note: '工作進度延宕，等我追' } },
     acl: { list: ['volunteer', 'staff'], read: ['volunteer', 'staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('task', '任務名稱', 'text', { ...stf, ...list, ...req, from: '任務名稱' }),
@@ -482,7 +488,8 @@ export const objects = [
     // 活動建檔：志工在官網 archive.html 填，秘書處審核結案。2026-11-23 正本搬到 D1（試算表那兩張改名「（舊）」）
     id: 'archive', label: '活動建檔', icon: 'doc', sort: 96,
     title_field: 'title', source: 'd1',
-    extras: { sort: { field: 'date', dir: 'desc' } },
+    extras: {
+      todo: { statuses: ['已送交'], note: '活動建檔送來了，等我看過結案' }, sort: { field: 'date', dir: 'desc' } },
     acl: { list: ['volunteer', 'staff'], read: ['volunteer', 'staff'], create: ['volunteer'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('id', '建檔編號', 'text', { ...stf, ...list, ...req, ...locked, from: '建檔編號' }),
@@ -550,6 +557,7 @@ export const objects = [
     id: 'vendor', label: '廠商資料', icon: 'shop', sort: 92,
     // 2026-11-18 搬到 D1：本會推薦廠商與會員共用的廠商大表合併成同一份，正本在這裡
     title_field: 'name', source: 'd1',
+    extras: { todo: { statuses: ['待審'], note: '廠商資料等我決定上不上架' } },
     acl: { list: ['member', 'volunteer', 'staff'], read: ['member', 'volunteer', 'staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('name', '廠商名稱', 'text', { ...mem, ...list, ...req, from: '廠商名稱' }),
@@ -611,6 +619,7 @@ export const objects = [
     id: 'volunteer', label: '志工', icon: 'user', sort: 62,
     title_field: 'nickname', // 2026-11-19 搬到 D1：正本在這裡，志工名冊那份試算表已改名「（舊）」
     source: 'd1',
+    extras: { todo: { statuses: ['待確認'], blank: true, note: '志工申請等我核准' } },
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('code', '志工編號', 'text', { ...stf, ...list, from: '志工編號' }),
@@ -678,6 +687,7 @@ export const objects = [
     // 外部提案：聯絡我們、社區坐一坐申請等，由 Apps Script 併成一份推上來
     id: 'proposal', label: '外部提案', icon: 'doc', sort: 95,
     title_field: 'who', sync: { compute: 'proposalsPayload', key: ['src', 'row'] },
+    extras: { todo: { statuses: ['待回覆', ''], blank: true, note: '官網留言等我回覆' } },
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('kind', '類型', 'select', { ...stf, ...list, from: 'kind', options: { items: ['聯絡我們', '社區坐一坐', '活動協辦', '場地提供', '廠商自薦'] } }),
