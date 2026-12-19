@@ -5572,6 +5572,7 @@ async function viewClaimReview() {
   if (!r || !r.ok) { sheet.append(el('p', 'err', '讀不到請款單：' + ((r && (r.message || r.error)) || '未知原因'))); return; }
   const claims = r.claims || [];
   const accounts = r.accounts || [];
+  const tasks = r.tasks || [];
   const signLimit = Number(r.signLimit == null ? -1 : r.signLimit);
   const signer = String(r.signer || '');
   const signerLine = Boolean(r.signerLine);
@@ -5703,7 +5704,48 @@ async function viewClaimReview() {
     const tb = el('tbody');
     c.items.forEach((it, i) => {
       const tr = el('tr');
-      tr.append(el('td', '', String(i + 1)), el('td', '', it.spent || ''), el('td', '', it.name), el('td', '', it.task || ''), el('td', '', it.receiptType || ''));
+      tr.append(el('td', '', String(i + 1)), el('td', '', it.spent || ''), el('td', '', it.name));
+      // 任務：志工常常挑錯（挑不到就隨便挑一個），這裡直接改。改了會影響各組請款總表的歸組。
+      const taskCell = el('td');
+      if (it.status !== '已付款') {
+        const pickTask = el('select');
+        pickTask.style.cssText = 'font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:200px';
+        const names = tasks.slice();
+        if (it.task && names.indexOf(it.task) === -1) names.unshift(it.task);
+        names.forEach((t) => {
+          const o = el('option', '', t);
+          o.value = t;
+          if (t === it.task) o.selected = true;
+          pickTask.append(o);
+        });
+        const other = el('option', '', '✎ 自己打…');
+        other.value = '__other';
+        pickTask.append(other);
+        pickTask.addEventListener('change', async () => {
+          let next = pickTask.value;
+          if (next === '__other') {
+            const typed = window.prompt('這一項要掛在哪一個任務？', it.task || '');
+            if (typed === null || !typed.trim()) { pickTask.value = it.task || names[0] || ''; return; }
+            next = typed.trim();
+          }
+          pickTask.disabled = true;
+          const res = await run({ tool: 'claim_set_task', id: c.id, itemId: String(it.id), task: next }, null);
+          pickTask.disabled = false;
+          if (!res) { pickTask.value = it.task || ''; return; }
+          it.task = next;
+          if (!Array.from(pickTask.options).some((o) => o.value === next)) {
+            const o = el('option', '', next);
+            o.value = next;
+            pickTask.insertBefore(o, pickTask.firstChild);
+          }
+          pickTask.value = next;
+          say(true, res.text);
+        });
+        taskCell.append(pickTask);
+      } else {
+        taskCell.textContent = it.task || '';
+      }
+      tr.append(taskCell, el('td', '', it.receiptType || ''));
       const amount = el('td', '', money(it.amount));
       amount.style.cssText = 'text-align:right;font-variant-numeric:tabular-nums';
       tr.append(amount);
