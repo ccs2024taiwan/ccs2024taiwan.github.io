@@ -311,7 +311,7 @@ export const objects = [
     id: 'claim_item', label: '請款品項', icon: 'rows', sort: 51,
     source: 'd1', title_field: 'name', legacySync: { sheet: '志工請款紀錄', key: ['claim_id', 'seq'] },
     extras: {
-      todo: { statuses: ['待審核'], note: '請款等我審科目' },
+      todo: { statuses: ['待審核', '已審核'], note: '待審核＝等我審科目；已審核＝審過了等我撥款' },
       // 儀表板上的一行：審過了、等秘書處撥款的金額
       sum: { label: '請款待撥款', field: 'amount', statuses: ['已審核'], unit: '元', icon: 'receipt', go: 'claims', note: '審核通過、還沒撥款' },
     },

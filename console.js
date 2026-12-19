@@ -27,6 +27,25 @@ const icon = (name) => {
   return svg;
 };
 const fmtDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '');
+// 各種寫法的日期 → 毫秒（排序用）。認得 2026-12-11、2026/12/11 下午 3:05、ISO、民國年；
+// 真的看不懂就回 null，交給呼叫端決定要排在最前面還是最後面。
+function timeOf(value) {
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value.getTime();
+  const text = String(value == null ? '' : value).trim();
+  if (!text) return null;
+  const m = /^(\d{2,4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s]+(上午|下午)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(text);
+  if (m) {
+    let year = Number(m[1]);
+    if (year < 1000) year += 1911; // 民國年
+    let hour = Number(m[5] || 0);
+    if (m[4] === '下午' && hour < 12) hour += 12;
+    if (m[4] === '上午' && hour === 12) hour = 0;
+    const d = new Date(year, Number(m[2]) - 1, Number(m[3]), hour, Number(m[6] || 0), Number(m[7] || 0));
+    return isNaN(d.getTime()) ? null : d.getTime();
+  }
+  const d = new Date(text);
+  return isNaN(d.getTime()) ? null : d.getTime();
+}
 // 對話框裡的換行（直接寫跳脫字元在這個專案的工具鏈會被改掉，統一用這個）
 const nlText = String.fromCharCode(10);
 
@@ -1142,7 +1161,18 @@ async function viewObject(objectId) {
     if (!sortSpec || !sortSpec.field) return list;
     const dir = sortSpec.dir === 'asc' ? 1 : -1;
     const key = sortSpec.field;
-    const at = (r) => String((r.data && r.data[key]) || '');
+    const field = (obj.fields || []).filter((f) => f.key === key)[0];
+    const isDate = field && /date|datetime/.test(field.type);
+    const isNum = field && /money|number|sequence/.test(field.type);
+    // 日期欄位要照「時間」比，不能照字串比：
+    // 同一欄裡可能混著 2026-12-11、2026/12/11 下午 3:05、11/12 這幾種寫法，
+    // 直接比字串會排得亂七八糟（訂單就是這樣排錯的，2026-12-19 修）。
+    const at = (r) => {
+      const raw = (r.data && r.data[key]) == null ? '' : r.data[key];
+      if (isDate) { const t = timeOf(raw); return t == null ? (dir === 1 ? Infinity : -Infinity) : t; }
+      if (isNum) { const n = Number(String(raw).replace(/[^\d.-]/g, '')); return isNaN(n) ? (dir === 1 ? Infinity : -Infinity) : n; }
+      return String(raw);
+    };
     return list.slice().sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0) * dir);
   };
 
@@ -4409,7 +4439,55 @@ const ROW_ACTIONS = {
     // drawerOnly：只在點開那一筆的抽屜裡出現，清單不多一欄
     { label: '連結 LINE', icon: 'link', drawerOnly: 1, run: (row) => memberLineDrawer(row) },
   ],
+  order: [
+    // 手動建的單（面交、現場）沒走「確認收款」，書不會自動從庫存扣，這裡補綁
+    { label: '從庫存扣這張單的書', icon: 'cube', drawerOnly: 1, run: (row) => orderStockDrawer(row) },
+  ],
 };
+
+// 一張訂單要從庫存扣哪幾本：先看會動哪幾本，確認了才寫
+async function orderStockDrawer(row) {
+  const id = String((row.data && row.data.id) || row.id || '').trim();
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '從庫存扣書　' + id));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const info = el('p', 'hint', '查詢中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const look = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stocklink', id: id });
+  if (!look || !look.ok) { info.className = 'err'; info.textContent = '查不到：' + ((look && (look.message || look.error)) || '未知原因'); return; }
+  info.className = 'hint';
+  info.textContent = look.text;
+  if (!look.need || !(look.seqs || []).length) return;
+
+  d.body.append(hint('只會動「在庫」的書，流水號由小到大。訂單已經出貨或面交的，直接標成「已出」；還沒出貨的先標成「預留」。'));
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const go0 = el('button', 'btn pri');
+  go0.type = 'button';
+  go0.append(icon('check'), el('span', '', '就這幾本，扣下去'));
+  go0.addEventListener('click', async () => {
+    go0.disabled = true;
+    go0.replaceChildren(el('span', '', '處理中…'));
+    const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stocklink', id: id, apply: true });
+    go0.disabled = false;
+    go0.replaceChildren(icon('check'), el('span', '', '就這幾本，扣下去'));
+    if (!done || !done.ok) return alert('沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
+    alert(done.text);
+    dropRowsCache('book_copy');
+    d.hide();
+  });
+  const cancel = el('button', 'btn quiet');
+  cancel.type = 'button';
+  cancel.textContent = '先不要';
+  cancel.addEventListener('click', () => d.hide());
+  bar.append(go0, cancel);
+  d.body.append(bar);
+}
 
 let qrJsReady = null;
 function loadQrJs() {
