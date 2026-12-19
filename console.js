@@ -455,6 +455,24 @@ function viewDash() {
   });
   main.append(tiles);
 
+  // 錢的提醒：設定庫標了 extras.sum 的（例如請款審過了、等我撥款的金額）
+  const sums = (STATS.sums || []).filter((x) => x.count > 0);
+  if (sums.length) {
+    const bar = el('div', 'tiles');
+    bar.style.marginTop = '12px';
+    sums.forEach((x) => {
+      const t = el('div', 'tile');
+      t.style.cursor = 'pointer';
+      const k = el('span', 'k');
+      k.append(icon(x.icon), el('span', '', x.label));
+      t.append(k, el('span', 'v', nt(x.total) + (x.unit ? ' ' + x.unit : '')),
+        el('span', 's', x.count + ' 筆' + (x.note ? '　' + x.note : '')));
+      t.addEventListener('click', () => go(x.go || ('o:' + x.object)));
+      bar.append(t);
+    });
+    main.append(bar);
+  }
+
   // 任務時程（甘特圖）：任務的起訖畫成橫條，工作進度的截止日是橫條上的點
   const gantt = el('div', 'sheet gantt');
   gantt.style.borderRadius = 'var(--r)';
@@ -3560,32 +3578,7 @@ async function viewStock() {
       incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
       alert(!done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
     });
-    // 2026-12-19：那次「跟訂單對一下」自動補扣扣過頭，這顆專門把它還原
-    const undoBtn = el('button', 'btn quiet');
-    undoBtn.type = 'button';
-    undoBtn.append(icon('out'), el('span', '', '還原「對帳補扣」'));
-    undoBtn.addEventListener('click', async () => {
-      const old = undoBtn.textContent;
-      undoBtn.disabled = true;
-      undoBtn.replaceChildren(el('span', '', '查看中…'));
-      const r = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockundofix' });
-      undoBtn.disabled = false;
-      undoBtn.replaceChildren(icon('out'), el('span', '', old));
-      if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
-      if (!r.count) return alert(r.text);
-      const seqs = r.rows.map((x) => x.seq).join('、');
-      if (!window.confirm(r.text + nlText + nlText + '第 ' + seqs.slice(0, 600) + (seqs.length > 600 ? '…' : '') + ' 本' + nlText + nlText +
-        '放回在庫之後，這幾本的來源、用途、訂單編號、出庫日期、備註都會清空。要繼續嗎？')) return;
-      undoBtn.disabled = true;
-      undoBtn.replaceChildren(el('span', '', '還原中…'));
-      const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockundofix', apply: true });
-      undoBtn.disabled = false;
-      undoBtn.replaceChildren(icon('out'), el('span', '', old));
-      alert(!done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
-      dropRowsCache('book_copy');
-      viewStock();
-    });
-    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn, undoBtn);
+    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn);
     sheet.append(tools);
   }
   const total = list.reduce((t, x) => ({ printed: t.printed + x.printed, used: t.used + x.used, held: t.held + x.held, left: t.left + x.left, income: t.income + x.income }), { printed: 0, used: 0, held: 0, left: 0, income: 0 });

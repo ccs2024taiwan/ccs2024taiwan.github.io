@@ -310,7 +310,11 @@ export const objects = [
     // 請款品項：「志工請款紀錄」一列就是一個品項，用「請款單號＋品項序」當鍵
     id: 'claim_item', label: '請款品項', icon: 'rows', sort: 51,
     source: 'd1', title_field: 'name', legacySync: { sheet: '志工請款紀錄', key: ['claim_id', 'seq'] },
-    extras: { todo: { statuses: ['待審核'], note: '請款等我審科目' } },
+    extras: {
+      todo: { statuses: ['待審核'], note: '請款等我審科目' },
+      // 儀表板上的一行：審過了、等秘書處撥款的金額
+      sum: { label: '請款待撥款', field: 'amount', statuses: ['已審核'], unit: '元', icon: 'receipt', go: 'claims', note: '審核通過、還沒撥款' },
+    },
     acl: { list: ['volunteer', 'staff', 'board'], read: ['volunteer', 'staff', 'board'], create: ['volunteer'], update: ['staff', 'owner'], delete: ['admin'] },
     fields: [
       F('claim_id', '請款單號', 'text', { ...stf, ...list, ...req, from: '請款單號' }),

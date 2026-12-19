@@ -529,8 +529,28 @@ async function api(request, env, url) {
         count: (row && row.n) || 0,
       };
     }
+    // 設定庫說要在儀表板算總額的（extras.sum）：例如請款審過了、等撥款的金額
+    const sums = [];
+    for (const o of mine) {
+      const spec = o.extras && o.extras.sum;
+      if (!spec || !spec.field) continue;
+      const okName = (x) => /^[A-Za-z0-9_]+$/.test(String(x || ''));
+      if (!okName(spec.field)) continue;
+      const list = (spec.statuses || []).map((x) => String(x)).filter(Boolean);
+      if (!list.length) continue;
+      const row = await env.DB.prepare(
+        "SELECT COUNT(*) AS n, SUM(CAST(COALESCE(json_extract(data, '$." + spec.field + "'), 0) AS REAL)) AS total" +
+        ' FROM record WHERE object_id = ? AND deleted_at IS NULL AND status IN (' + list.map(() => '?').join(',') + ')'
+      ).bind(o.id, ...list).first();
+      sums.push({
+        object: o.id, label: String(spec.label || o.label), unit: String(spec.unit || ''),
+        icon: String(spec.icon || o.icon || 'coin'), go: String(spec.go || ''), note: String(spec.note || ''),
+        statuses: list, count: (row && row.n) || 0, total: Math.round((row && row.total) || 0),
+      });
+    }
     return ok({
       role: role,
+      sums: sums,
       // here=true：正本就在這個資料庫（不需要同步）；false＝還是從試算表鏡像過來的
       objects: mine.map((o) => ({
         id: o.id, label: o.label, icon: o.icon, count: byId[o.id] || 0,
