@@ -3496,7 +3496,7 @@ async function viewStock() {
     outBtn.addEventListener('click', () => stockForm('take', editions));
     const fixBtn = el('button', 'btn quiet');
     fixBtn.type = 'button';
-    fixBtn.append(icon('doc'), el('span', '', '補寫用途與收入'));
+    fixBtn.append(icon('doc'), el('span', '', '修改用途與收入'));
     fixBtn.addEventListener('click', () => stockForm('fix', editions));
     const syncBtn = el('button', 'btn quiet');
     syncBtn.type = 'button';
@@ -3707,7 +3707,7 @@ async function viewStock() {
       paintList();
     });
     bulkBar.append(all);
-    const count = el('span', '', ids.length ? '已勾選 ' + ids.length + ' 本' : '勾選後可以一次改狀態、收入、來源用途');
+    const count = el('span', '', ids.length ? '已勾選 ' + ids.length + ' 本' : '勾選後可以一次改狀態；要改用途與收入請用上面的「修改用途與收入」');
     count.style.cssText = 'font-size:12.5px;color:var(--muted)';
     bulkBar.append(count);
 
@@ -3753,40 +3753,6 @@ async function viewStock() {
       if (!window.confirm('把勾選的 ' + list.length + ' 本放回「在庫」？來源、用途、訂單編號會清掉。')) return;
       await save(list, () => ({ state: '在庫', source: '', use: '', ship: '', income: '', order_no: '', out_at: '', note: '' }), button);
     });
-    // 一張單的收入通常只記在第一本；補登的時候很容易每一本都記一次，所以要能一次清掉
-    act('改收入…', async (list, button) => {
-      const now = list.reduce((t, r) => t + (Number(r.data.income) || 0), 0);
-      const typed = window.prompt('勾選的 ' + list.length + ' 本，現在合計收入 ' + nt(now) + ' 元。' + nlText + nlText +
-        '要把每一本的收入改成多少？' + nlText + '・留白 ＝ 清掉（整張訂單的收入只記在第一本就好）' + nlText + '・填數字 ＝ 每一本都改成那個數字', '');
-      if (typed === null) return;
-      const v = typed.trim();
-      const n = Number(v.replace(/[^\d.-]/g, ''));
-      if (v && isNaN(n)) return alert('請填數字，或留白代表清掉。');
-      if (!window.confirm(v ? '把這 ' + list.length + ' 本的收入都改成 ' + nt(n) + ' 元嗎？（原本合計 ' + nt(now) + ' 元）'
-        : '把這 ' + list.length + ' 本的收入清掉嗎？（原本合計 ' + nt(now) + ' 元）')) return;
-      await save(list, () => ({ income: v ? n : '' }), button);
-    });
-    act('改來源／用途…', async (list, button) => {
-      const source = window.prompt('來源要改成什麼？（留白＝不動）', '');
-      if (source === null) return;
-      const use = window.prompt('用途要改成什麼？（留白＝不動）', '');
-      if (use === null) return;
-      const note = window.prompt('備註要改成什麼？（留白＝不動；打一個半形減號 - 代表清空）', '');
-      if (note === null) return;
-      if (!source.trim() && !use.trim() && !note.trim()) return alert('三個都留白，沒有東西要改。');
-      if (!window.confirm('要改這 ' + list.length + ' 本嗎？' + nlText +
-        (source.trim() ? nlText + '來源 → ' + source.trim() : '') +
-        (use.trim() ? nlText + '用途 → ' + use.trim() : '') +
-        (note.trim() ? nlText + '備註 → ' + (note.trim() === '-' ? '（清空）' : note.trim()) : ''))) return;
-      await save(list, (row) => {
-        const patch = {};
-        if (source.trim()) patch.source = source.trim();
-        if (use.trim()) patch.use = use.trim();
-        if (note.trim()) patch.note = note.trim() === '-' ? '' : note.trim();
-        return patch;
-      }, button);
-    });
-
     if (ids.length) {
       const clear = el('button', 'btn quiet');
       clear.type = 'button';
@@ -3824,19 +3790,22 @@ async function stockFix(edition, from, to, data) {
   const total = Math.round(Number(data.income) || 0);
   const each = Math.floor(total / count);
   const rest = total - each * count;
+  // 留白＝這一欄不動；文字欄位填一個半形減號、金額填 0 ＝清掉（補登重複時要收拾得掉）
+  const dash = (v) => String(v || '').trim() === '-';
   const rows = hit.map((r, i) => {
     const patch = {};
-    if (data.use) patch.use = data.use;
-    if (data.source) patch.source = data.source;
-    if (data.note) patch.note = data.note;
-    if (total) patch.income = String(each + (i === 0 ? rest : 0));
+    if (data.use) patch.use = dash(data.use) ? '' : data.use;
+    if (data.source) patch.source = dash(data.source) ? '' : data.source;
+    if (data.note) patch.note = dash(data.note) ? '' : data.note;
+    if (data.income !== '' && data.income != null) patch.income = total ? String(each + (i === 0 ? rest : 0)) : '';
     return { id: r.id, data: patch };
   });
-  const saved = await db('save-many', { object: 'book_copy', rows: rows, who: '補寫庫存' });
+  const saved = await db('save-many', { object: 'book_copy', rows: rows, who: '修改用途與收入' });
   dropRowsCache('book_copy');
   if (!saved.ok) return { ok: false, message: '沒有成功：' + (saved.message || saved.error) };
   if ((saved.problems || []).length) return { ok: false, message: saved.problems.slice(0, 3).join('；') };
-  return { ok: true, count: count, income: total, from: Number(hit[0].data.seq) || from, to: Number(hit[count - 1].data.seq) || to };
+  const cleared = data.income !== '' && data.income != null && !total;
+  return { ok: true, count: count, income: total, cleared: cleared, from: Number(hit[0].data.seq) || from, to: Number(hit[count - 1].data.seq) || to };
 }
 
 // 進貨／出庫的小表單，從右邊滑出來
@@ -3844,12 +3813,14 @@ function stockForm(mode, editions) {
   const d = ensureDrawer();
   const add = mode === 'add';
   const fix = mode === 'fix';
-  d.title.replaceChildren(el('span', '', add ? '新增庫存（進貨）' : fix ? '補寫用途與收入' : '出庫登記'));
+  d.title.replaceChildren(el('span', '', add ? '新增庫存（進貨）' : fix ? '修改用途與收入' : '出庫登記'));
   d.body.replaceChildren();
   d.body.append(hint(add
     ? '印了一刷、或收到一批書的時候用。會照這個版次現有的最後一本往下編號。'
     : fix
-      ? '指定版次與流水號範圍，把來源、用途、收入一次補寫回去（以前一次出很多本時，這些只寫在第一本）。收入會平均記在每一本上，加總不變；留白的欄位不會動。'
+      ? '指定版次與流水號範圍，一次改來源、用途、收入、備註。' + nlText +
+        '・留白的欄位不會動　・文字欄位填一個半形減號「-」＝清空　・收入填 0 ＝把這個範圍的收入清掉' + nlText +
+        '收入會平均記在每一本上，加總不變（整張訂單的收入通常只記在第一本，補登時很容易每一本都記一次，用 0 就能收拾）。'
       : '公關贈送、現場販售、樣書這些不是從官網訂單出去的，在這裡登記。會從還在庫的裡面照流水號拿。'));
 
   const field = (label, node, help) => {
@@ -3906,7 +3877,7 @@ function stockForm(mode, editions) {
     incomeInput = el('input');
     incomeInput.type = 'number';
     incomeInput.style.cssText = style;
-    field(fix ? '收入合計（這個範圍總共收多少；沒收錢就留白）' : '收入（沒收錢就留白）', incomeInput);
+    field(fix ? '收入合計（這個範圍總共收多少；留白＝不動；填 0 ＝清掉）' : '收入（沒收錢就留白）', incomeInput);
   }
   const noteInput = el('input');
   noteInput.style.cssText = style;
@@ -3919,7 +3890,7 @@ function stockForm(mode, editions) {
   bar.style.cssText = 'display:flex;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)';
   const go = el('button', 'btn pri');
   go.type = 'button';
-  go.append(icon('check'), el('span', '', add ? '加入庫存' : fix ? '補寫這個範圍' : '登記出庫'));
+  go.append(icon('check'), el('span', '', add ? '加入庫存' : fix ? '改這個範圍' : '登記出庫'));
   const cancel = el('button', 'btn quiet');
   cancel.type = 'button';
   cancel.textContent = '取消';
@@ -3939,16 +3910,20 @@ function stockForm(mode, editions) {
       const b = Math.floor(Number(toInput.value) || 0);
       if (!(a > 0) || !(b > 0)) return fail('要填流水號範圍（從第幾本、到第幾本）。');
       if (b < a) return fail('「到第幾本」要大於或等於「從第幾本」。');
-      if (!useInput.value.trim() && !incomeInput.value.trim() && !sourceInput.value && !noteInput.value.trim()) return fail('至少要填一個要補寫的欄位。');
+      if (!useInput.value.trim() && !incomeInput.value.trim() && !sourceInput.value && !noteInput.value.trim()) return fail('至少要填一個要改的欄位。');
+      const money0 = incomeInput.value.trim();
+      if (money0 && isNaN(Number(money0))) return fail('收入要填數字（填 0 代表清掉）。');
+      if (money0 === '0' && !window.confirm('要把 ' + edition + ' 第 ' + a + '～' + b + ' 本的收入清掉嗎？' + nlText +
+        '（整張訂單的收入通常只記在第一本，這個動作是用來收拾重複登記的。）')) { go.disabled = false; return; }
       const got = await stockFix(edition, a, b, {
         source: sourceInput.value, use: useInput.value.trim(),
-        income: incomeInput.value.trim() ? Number(incomeInput.value) : '',
+        income: money0 === '' ? '' : Number(money0),
         note: noteInput.value.trim(),
       });
       if (!got.ok) return fail(got.message || '沒有成功');
       d.hide();
-      alert('補寫好了：' + edition + ' 第 ' + got.from + '～' + got.to + ' 本，共 ' + got.count + ' 本' +
-        (got.income ? '，收入合計 ' + nt(got.income) + ' 元（平均記在每一本上）' : '') + '。');
+      alert('改好了：' + edition + ' 第 ' + got.from + '～' + got.to + ' 本，共 ' + got.count + ' 本' +
+        (got.income ? '，收入合計 ' + nt(got.income) + ' 元（平均記在每一本上）' : got.cleared ? '，收入已清掉' : '') + '。');
       return viewStock();
     }
     if (!(count > 0)) return fail('本數要大於 0。');
