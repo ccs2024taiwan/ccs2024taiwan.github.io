@@ -5825,6 +5825,22 @@ async function viewClaimReview() {
     }
 
     // 等理事長用 LINE 按「同意」的單：可以再送一次，或他當面簽了由你代記
+    // 金額超過門檻卻沒走簽核的（門檻設定讀不到的那段期間審的）：補送給理事長
+    if (c.status === '已審核' && !c.signedBy && signLimit >= 0 && Number(c.total) > signLimit) {
+      const fixBtn = el('button', 'btn');
+      fixBtn.type = 'button';
+      fixBtn.append(icon('check'), el('span', '', '補送理事長簽核'));
+      fixBtn.addEventListener('click', async () => {
+        if (!window.confirm('這張 ' + money(c.total) + ' 超過簽核門檻 ' + nt(signLimit) + ' 元，但沒有經過理事長簽核。\n\n' +
+          '按下去會把它改回「待簽核」並用 LINE 送給' + (signer || '理事長') + '，他按「同意」之後才能撥款。要繼續嗎？')) return;
+        const res = await run({ tool: 'claim_sign_resend', id: c.id }, fixBtn);
+        if (!res) return;
+        say(true, res.text);
+        setTimeout(viewClaimReview, 1200);
+      });
+      bar.append(fixBtn);
+    }
+
     // 有被退回的品項：填錯的可以自己改完重審，不用叫志工重送整張
     const dropped = c.items.filter((it) => it.status === '不通過');
     if (dropped.length && c.status !== '已付款') {
