@@ -7008,7 +7008,9 @@ async function viewLine() {
     bindHost.replaceChildren();
     const title = el('h2', '', '誰綁定了小幫手');
     title.style.cssText = 'font-size:15px;margin:20px 0 8px';
-    bindHost.append(title, hint('志工私訊小幫手「#綁定 綽號 手機末三碼」；理監事用「#綁定 會員編號 手機末三碼」（例：#綁定 B00014 678），兩種名單分開比對。退出的志工與卸任的理監事會自動失效。'));
+    bindHost.append(title, hint('志工私訊小幫手「#綁定 綽號 手機末三碼」；理監事用「#綁定 會員編號 手機末三碼」（例：#綁定 B00014 678）。' +
+      '「身分」欄列出這個人現在實際的身分，同時是好幾種就都會列（例如「理監事・志工」）；三種都不是了這個綁定就會顯示已失效。' +
+      '指令權限照他當初綁定的方式走——要用理監事群組的 #會議、#出席，就要用會員編號再綁一次。'));
     // Apps Script 回來之後用它那份（含志工名冊裡填了 LINE ID 的人）；還沒回來就先用資料庫這份
     const rows = (status && (status.bindings || []).length)
       ? status.bindings.map((b) => ({
@@ -7016,7 +7018,7 @@ async function viewLine() {
         lineName: b.lineName || '',
         at: b.at || '',
         from: b.from || '',
-        state: (b.usable === false ? '填的不是 LINE 用戶 ID' : b.active ? '有效' : b.kind === '理監事' ? '已失效（已卸任）' : '已失效（非現任志工）'),
+        state: (b.usable === false ? '填的不是 LINE 用戶 ID' : b.active ? '有效' : b.boundAs === '理監事' ? '已失效（已卸任）' : '已失效（已經不在名冊裡）'),
       }))
       : bindRows.map((b) => ({
         kind: String(b.kind || '').trim() || '志工',
