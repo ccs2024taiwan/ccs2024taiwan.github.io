@@ -216,6 +216,7 @@ let PENDING_COUNT = null;
 async function start(me) {
   navWire(); // 手機的選單開關
   fitWire(); // 清單表頭固定在最上面
+  searchWire(); // 上面那個搜尋框交給每一頁自己登記
   ME = me;
   const [meta, stats, pending] = await Promise.all([db('meta'), db('stats'), db('pending').catch(() => null)]);
   META = meta;
@@ -361,6 +362,23 @@ function showCrash(err) {
 window.addEventListener('error', (e) => showCrash(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => showCrash(e.reason));
 
+// 上面那個搜尋框：每一頁自己登記「要怎麼搜」。
+// 沒登記的頁面就把框關起來並說明，不要讓人以為壞掉了（以前只有資料清單頁有作用）。
+let PAGE_SEARCH = null;
+function setPageSearch(fn, placeholder) {
+  PAGE_SEARCH = typeof fn === 'function' ? fn : null;
+  const box = $('q');
+  if (!box) return;
+  box.disabled = !PAGE_SEARCH;
+  box.placeholder = PAGE_SEARCH ? (placeholder || '在這一頁搜尋') : '這一頁沒有搜尋';
+  box.style.opacity = PAGE_SEARCH ? '' : '0.55';
+}
+function searchWire() {
+  const box = $('q');
+  if (!box) return;
+  box.addEventListener('input', () => { if (PAGE_SEARCH) PAGE_SEARCH(box.value); });
+}
+
 function go(key) {
   current = key;
   location.hash = key;
@@ -372,6 +390,7 @@ function go(key) {
   }
   document.querySelectorAll('.nav').forEach((b) => b.classList.toggle('on', b.dataset.key === key));
   $('q').value = '';
+  setPageSearch(null); // 每換一頁先關掉，由那一頁自己決定要不要開
   if (key === 'dash') return viewDash();
   if (key === 'setup') return viewSetup();
   if (key === 'sync') return viewSync();
@@ -1322,7 +1341,7 @@ async function viewObject(objectId) {
     tagField = hit ? hit.field : null;
   }
   paint($('q').value);
-  $('q').oninput = () => { if (current === 'o:' + objectId && cols) paint($('q').value); };
+  setPageSearch((v) => { if (cols) paint(v); }, '搜尋' + (obj.label || '') + '（姓名、編號、內容…）');
 }
 const PRIVACY = { public: ['公開', 'pub'], member: ['登入後', 'mem'], staff: ['秘書處', 'stf'], secret: ['個資', 'sec'] };
 
@@ -1893,14 +1912,27 @@ async function viewApprovals() {
     '。等對方付款、等理事長簽核那種不算，參考用的名單（例如潛在會員）也不會進來。'));
   if (!result.rows.length) { sheet.append(el('div', 'empty', '目前沒有等你處理的事情。')); return; }
 
+  // 搜尋：姓名、編號、狀態、資料種類都比對
+  const holder = el('div');
+  sheet.append(holder);
+  const textOf = (r) => [r.id, r.title, r.status, r.label].map((x) => String(x == null ? '' : x)).join(' ').toLowerCase();
+  setPageSearch((v) => paintKinds(v), '搜尋待辦（姓名、編號、狀態…）');
+  paintKinds('');
+
+  function paintKinds(keyword) {
+  const word = String(keyword || '').trim().toLowerCase();
+  const shown = word ? result.rows.filter((r) => textOf(r).indexOf(word) !== -1) : result.rows;
+  holder.replaceChildren();
+  sub.textContent = shown.length + ' 件等著處理' + (word ? '（共 ' + result.rows.length + '）' : '');
+  if (!shown.length) { holder.append(el('div', 'empty', '沒有符合「' + keyword + '」的待辦。')); return; }
   const byKind = {};
-  result.rows.forEach((r) => { (byKind[r.object_id] = byKind[r.object_id] || []).push(r); });
+  shown.forEach((r) => { (byKind[r.object_id] = byKind[r.object_id] || []).push(r); });
   Object.keys(byKind).forEach((objectId) => {
     const rows = byKind[objectId];
     const title = el('h3', '', rows[0].label + '（' + rows.length + '）');
     title.style.margin = '18px 0 8px';
     title.style.fontSize = '14px';
-    sheet.append(title);
+    holder.append(title);
     const obj = (META.objects || []).find((o) => o.id === objectId);
     const table = tableOf(['編號', '內容', '狀態', '最後更新', ''], rows.map((r) => [
       mono(r.id), r.title || '', tagOf('warn', r.status || '新送來的'), mono(fmtDate(r.updated_at)), '',
@@ -1920,13 +1952,14 @@ async function viewApprovals() {
       acts.forEach((a, n) => bar.append(actionButton(a, obj, rows[i], n === 0)));
       cell.replaceChildren(bar);
     });
-    sheet.append(table);
+    holder.append(table);
     const go2 = el('button', 'btn quiet');
     go2.type = 'button';
     go2.append(el('span', '', '到「' + rows[0].label + '」看全部'));
     go2.addEventListener('click', () => go('o:' + objectId));
-    sheet.append(go2);
+    holder.append(go2);
   });
+  }
 }
 
 // 由物件代號與編號開啟抽屜（申請審核那類「跨物件的清單」會用到）
@@ -3539,6 +3572,7 @@ async function viewStock() {
   let edition = (withStock.length ? withStock[withStock.length - 1] : list[list.length - 1]).edition;
   let stateFilter = '已登記'; // 空白的（還在庫、沒登記過）預設不顯示
 
+  let stockWord = '';
   const paintList = () => {
     // 這一刷的每一本，照流水號由小到大
     // 最新登記的排最上面（第 1 本在最下面）
@@ -3566,12 +3600,20 @@ async function viewStock() {
       stateBar.append(b);
     });
 
-    const shown = stateFilter === '全部' ? mine
+    const base = stateFilter === '全部' ? mine
       : stateFilter === '已登記' ? mine.filter((r) => logged(r.data || {}))
       : mine.filter((r) => stateOf(r.data || {}) === stateFilter);
+    // 上面那個搜尋框：流水號、來源、用途、訂單、備註都比對
+    const word = String(stockWord || '').trim().toLowerCase();
+    const shown = !word ? base : base.filter((r) => {
+      const d = r.data || {};
+      return [d.seq, d.state, d.source, d.use, d.ship, d.order_no, d.out_at, d.note]
+        .map((x) => String(x == null ? '' : x)).join(' ').toLowerCase().indexOf(word) !== -1;
+    });
     listBox.replaceChildren();
     if (!shown.length) {
-      listBox.append(el('p', 'hint', '這一刷沒有' + (stateFilter === '全部' ? '任何紀錄' : stateFilter === '已登記' ? '登記過的書（都還在庫）' : stateFilter + '的書') + '。'));
+      listBox.append(el('p', 'hint', String(stockWord || '').trim() ? '沒有符合「' + stockWord + '」的書。'
+        : '這一刷沒有' + (stateFilter === '全部' ? '任何紀錄' : stateFilter === '已登記' ? '登記過的書（都還在庫）' : stateFilter + '的書') + '。'));
       return;
     }
     const newest = Number(shown[0].data.seq) || 0;
@@ -3696,6 +3738,7 @@ async function viewStock() {
     });
   };
   paintTabs();
+  setPageSearch((v) => { stockWord = v; paintList(); }, '搜尋這一刷（流水號、來源、用途、訂單…）');
   paintList();
 }
 // 補寫某個版次、某個流水號範圍的來源／用途／收入。
@@ -5992,8 +6035,13 @@ async function viewClaimReview() {
     return wrap;
   };
 
+  let keyword = '';
+  const hay = (c) => [c.id, c.who, c.status, c.note, (c.items || []).map((it) => it.name + ' ' + it.task).join(' ')]
+    .map((x) => String(x == null ? '' : x)).join(' ').toLowerCase();
   const paint = () => {
-    const shown = tab === '全部' ? claims : claims.filter((c) => c.status === tab);
+    const word = keyword.trim().toLowerCase();
+    const shown = (tab === '全部' ? claims : claims.filter((c) => c.status === tab))
+      .filter((c) => !word || hay(c).indexOf(word) !== -1);
     info.textContent = '共 ' + claims.length + ' 張　待審核 ' + count('待審核') + '　已審核 ' + count('已審核') +
       '（' + money(claims.filter((c) => c.status === '已審核').reduce((t, c) => t + (Number(c.total) || 0), 0)) + ' 待撥款）';
     tabBar.replaceChildren();
@@ -6006,7 +6054,7 @@ async function viewClaimReview() {
     });
     paintPayBar();
     body.replaceChildren();
-    if (!shown.length) body.append(el('p', 'hint', '這一類目前沒有單。'));
+    if (!shown.length) body.append(el('p', 'hint', keyword.trim() ? '沒有符合「' + keyword.trim() + '」的單。' : '這一類目前沒有單。'));
     shown.forEach((c) => body.append(card(c)));
 
     // 月結憑證單
@@ -6032,6 +6080,7 @@ async function viewClaimReview() {
     month.append(label, ym, mBtn, hint('整月一份：該月所有支出一列一項，印出來把單據依序號貼在後頁。'));
     body.append(month);
   };
+  setPageSearch((v) => { keyword = v; paint(); }, '搜尋請款（單號、請款人、品名、任務…）');
   paint();
 }
 
@@ -7491,11 +7540,7 @@ async function viewAudit() {
   // 搜尋＋快速篩選：留痕以前只能從頭看到尾，要找一件事很難
   const bar = el('div');
   bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px';
-  const q = el('input');
-  q.type = 'search';
-  q.placeholder = '搜尋（姓名、動作、資料種類、內容…）';
-  q.style.cssText = 'font:inherit;font-size:13px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:260px;flex:1';
-  bar.append(q);
+  let word = ''; // 關鍵字用上面那個搜尋框
   let only = '';
   const chips = [['', '全部'], ['import', '批次匯入'], ['merged', '只看有併掉的'], ['delete', '刪除'], ['update', '修改']];
   const chipEls = [];
@@ -7513,7 +7558,7 @@ async function viewAudit() {
   const holder = el('div');
   sheet.append(holder);
   const paint = () => {
-    const keyword = q.value.trim().toLowerCase();
+    const keyword = String(word || '').trim().toLowerCase();
     const shown = rows.filter((r) => {
       if (only === 'import' && r.action !== 'import') return false;
       if (only === 'merged' && !(r.after && typeof r.after === 'object' && Number(r.after.merged) > 0)) return false;
@@ -7529,7 +7574,7 @@ async function viewAudit() {
       r.target || r.scope, shortText(r.before), afterCell(r),
     ])));
   };
-  q.addEventListener('input', paint);
+  setPageSearch((v) => { word = v; paint(); }, '搜尋留痕（姓名、動作、資料種類、內容…）');
   paint();
 }
 
