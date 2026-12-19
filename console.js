@@ -5576,6 +5576,17 @@ async function viewClaimReview() {
   const signLimit = Number(r.signLimit == null ? -1 : r.signLimit);
   const signer = String(r.signer || '');
   const signerLine = Boolean(r.signerLine);
+  // 簽核規則直接寫在頁面上：以前要等審完才知道有沒有送出去
+  const signNote = el('p', signer && signerLine ? 'hint' : 'err');
+  signNote.textContent = signLimit < 0
+    ? '目前設定：請款不需要理事長簽核。'
+    : '簽核規則：通過金額超過 ' + nt(signLimit) + ' 元要理事長簽核' +
+      (signLimit === 0 ? '（門檻 0 ＝每一張都要簽）' : '；' + nt(signLimit) + ' 元以下審完就直接是已審核') + '。' +
+      (!signer ? '　⚠ 但是會員資料裡沒有人的理監事職稱填「理事長」，簽不了。'
+        : !signerLine ? '　⚠ 目前由 ' + signer + ' 簽，但他還沒綁定 LINE，小幫手推不出去（請他私訊小幫手輸入 #綁定）。'
+        : '　目前由 ' + signer + ' 用 LINE 簽。') +
+      '　門檻在「設定與文案 → 簽核門檻」改。';
+  sheet.append(signNote);
   if (!claims.length) { info.textContent = '還沒有請款單'; return; }
 
   let tab = claims.some((c) => c.status === '待審核') ? '待審核' : claims.some((c) => c.status === '待簽核') ? '待簽核' : '已審核';
