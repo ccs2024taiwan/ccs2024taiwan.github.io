@@ -3301,6 +3301,44 @@ async function viewBankImport() {
 }
 
 
+// 盤點結果：差額與四種「書可能跑去哪裡」的清單，一次攤開給人看
+function stockAuditDrawer(r) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '盤點　' + (r.edition || '')));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const sum = el('p');
+  sum.style.cssText = 'white-space:pre-wrap;font-size:13.5px;line-height:1.9;margin:0 0 10px';
+  sum.textContent = r.text || '';
+  if (r.diff > 0) sum.style.color = 'var(--alert)';
+  d.body.append(sum);
+
+  const block = (title, rows, cols) => {
+    if (!rows || !rows.length) return;
+    const h = el('h3', '', title + '（' + rows.length + '）');
+    h.style.cssText = 'font-size:14px;margin:16px 0 6px';
+    d.body.append(h);
+    d.body.append(tableOf(cols.map((c) => c[0]), rows.map((x) => cols.map((c) => c[1](x)))));
+  };
+  block('① 收了錢還沒按出貨', r.waiting, [['訂單', (x) => x.id], ['姓名', (x) => x.name], ['本數', (x) => x.qty],
+    ['訂購日', (x) => x.at], ['方式', (x) => x.way], ['狀態', (x) => x.status]]);
+  block('② 已出貨但庫存沒標成已出', r.notMarked, [['訂單', (x) => x.id], ['姓名', (x) => x.name], ['本數', (x) => x.qty],
+    ['訂購日', (x) => x.at], ['沒標到', (x) => x.bad + ' 本'], ['對不到', (x) => x.short + ' 本']]);
+  block('③ 寫「在庫」但已經填了來源或用途', r.dirty, [['第幾本', (x) => x.seq], ['來源', (x) => x.from], ['用途', (x) => x.use], ['備註', (x) => x.note]]);
+  block('④ 還沒收款的訂單', r.unpaid, [['訂單', (x) => x.id], ['姓名', (x) => x.name], ['本數', (x) => x.qty], ['訂購日', (x) => x.at], ['狀態', (x) => x.status]]);
+  block('⑤ 最近出去的', r.recent, [['第幾本', (x) => x.seq], ['出庫日', (x) => x.at], ['來源', (x) => x.from], ['用途', (x) => x.use]]);
+
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.style.marginTop = '16px';
+  close.addEventListener('click', () => d.hide());
+  d.body.append(close);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+}
+
 // ── 書籍庫存（進銷存）────────────────────────────────────
 // 一本一列。沒填來源也沒填用途＝還在庫；填了就是賣掉或送出去了。
 function stockOf(rows) {
@@ -3439,7 +3477,23 @@ async function viewStock() {
       dropRowsCache('book_copy');
       viewStock();
     });
-    tools.append(addBtn, outBtn, fixBtn, syncBtn);
+    // 盤點：手上實際數幾本，對不起來就把可能的去向列出來（不改任何資料）
+    const auditBtn = el('button', 'btn quiet');
+    auditBtn.type = 'button';
+    auditBtn.append(icon('find'), el('span', '', '盤點：我手上有幾本？'));
+    auditBtn.addEventListener('click', async () => {
+      const typed = window.prompt('你手上實際數到幾本「新手委員教戰手冊（第二版）」？（只想看現況就留白）', '');
+      if (typed === null) return;
+      const old = auditBtn.textContent;
+      auditBtn.disabled = true;
+      auditBtn.replaceChildren(el('span', '', '盤點中…'));
+      const r = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockaudit', product: 'v2', counted: typed.trim() });
+      auditBtn.disabled = false;
+      auditBtn.replaceChildren(icon('find'), el('span', '', old));
+      if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+      stockAuditDrawer(r);
+    });
+    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn);
     sheet.append(tools);
   }
   const total = list.reduce((t, x) => ({ printed: t.printed + x.printed, used: t.used + x.used, held: t.held + x.held, left: t.left + x.left, income: t.income + x.income }), { printed: 0, used: 0, held: 0, left: 0, income: 0 });
