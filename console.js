@@ -27,6 +27,8 @@ const icon = (name) => {
   return svg;
 };
 const fmtDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '');
+// 對話框裡的換行（直接寫跳脫字元在這個專案的工具鏈會被改掉，統一用這個）
+const nlText = String.fromCharCode(10);
 
 // 訂單清單的尾巴：還沒付款又放很久的有幾筆（提醒信是 3 天、7 天各一次，所以用 14 天當「拖很久」）
 const OVERDUE_DAYS = 14;
@@ -3449,7 +3451,13 @@ async function stockTake(edition, count, data) {
   dropRowsCache('book_copy');
   if (!saved.ok) return { ok: false, message: '沒有成功：' + (saved.message || saved.error) };
   if ((saved.problems || []).length) return { ok: false, message: saved.problems.slice(0, 3).join('；') };
-  return { ok: true, from: from, to: to, count: count, income: total };
+  // 收了錢就要進日記帳（以前只記在庫存頁，帳上看不到這筆收入）
+  let journal = null;
+  if (total > 0) {
+    const r = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome', apply: true });
+    journal = r && r.ok ? r : null;
+  }
+  return { ok: true, from: from, to: to, count: count, income: total, journal: journal };
 }
 
 async function viewStock() {
@@ -3526,7 +3534,31 @@ async function viewStock() {
       if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
       stockAuditDrawer(r);
     });
-    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn);
+    // 庫存頁登記的收入（現場販售、義賣…）有沒有進日記帳
+    const incomeBtn = el('button', 'btn quiet');
+    incomeBtn.type = 'button';
+    incomeBtn.append(icon('coin'), el('span', '', '收入有沒有進日記帳'));
+    incomeBtn.addEventListener('click', async () => {
+      const old = incomeBtn.textContent;
+      incomeBtn.disabled = true;
+      incomeBtn.replaceChildren(el('span', '', '對帳中…'));
+      const r = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome' });
+      incomeBtn.disabled = false;
+      incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
+      if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+      if (!r.missing) return alert(r.text);
+      const list = r.rows.filter((x) => !x.inJournal)
+        .map((x) => '・' + x.day + '　' + (x.use || x.source || '（沒寫用途）') + '　' + x.count + ' 本　' + nt(x.total) + ' 元').join(nlText);
+      if (!window.confirm(r.text + nlText + nlText + list + nlText + nlText +
+        '要把這幾筆寫進日記帳嗎？（科目：書籍銷售；同一筆重跑不會變成兩列）')) return;
+      incomeBtn.disabled = true;
+      incomeBtn.replaceChildren(el('span', '', '寫入中…'));
+      const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome', apply: true });
+      incomeBtn.disabled = false;
+      incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
+      alert(!done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
+    });
+    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn);
     sheet.append(tools);
   }
   const total = list.reduce((t, x) => ({ printed: t.printed + x.printed, used: t.used + x.used, held: t.held + x.held, left: t.left + x.left, income: t.income + x.income }), { printed: 0, used: 0, held: 0, left: 0, income: 0 });
@@ -3675,7 +3707,7 @@ async function viewStock() {
       paintList();
     });
     bulkBar.append(all);
-    const count = el('span', '', ids.length ? '已勾選 ' + ids.length + ' 本' : '勾選後可以一次改狀態');
+    const count = el('span', '', ids.length ? '已勾選 ' + ids.length + ' 本' : '勾選後可以一次改狀態、收入、來源用途');
     count.style.cssText = 'font-size:12.5px;color:var(--muted)';
     bulkBar.append(count);
 
@@ -3685,39 +3717,76 @@ async function viewStock() {
       b.disabled = !ids.length;
       b.append(el('span', '', label));
       b.addEventListener('click', async () => {
+        const old = b.textContent;
         b.disabled = true;
-        await run(ids.map((id) => picked[id]));
+        await run(ids.map((id) => picked[id]), b);
         b.disabled = false;
+        b.replaceChildren(el('span', '', old));
       });
       bulkBar.append(b);
     };
 
-    const save = async (list, patchOf) => {
-      for (const row of list) {
-        const data = Object.assign({}, row.data, patchOf(row));
-        const r = await db('save', { object: 'book_copy', id: row.id, data: data });
-        if (!r.ok) { alert('第 ' + row.data.seq + ' 本沒有成功：' + (r.message || r.error)); break; }
-      }
+    // 一次送出去（49 本一本一本存會慢到以為當掉）
+    const save = async (list, patchOf, button) => {
+      if (button) button.replaceChildren(el('span', '', '處理中…' + list.length + ' 本'));
+      const rows = list.map((row) => ({ id: row.id, data: Object.assign({}, row.data, patchOf(row)) }));
+      const r = await db('save-many', { object: 'book_copy', rows: rows, who: '批次修改' });
+      if (!r.ok) alert('沒有成功：' + (r.message || r.error));
+      else if ((r.problems || []).length) alert('有幾本沒改到：' + nlText + r.problems.slice(0, 5).join(nlText));
       Object.keys(picked).forEach((k) => delete picked[k]);
       dropRowsCache('book_copy');
       viewStock();
     };
 
-    act('標為已出…', async (list) => {
+    act('標為已出…', async (list, button) => {
       const source = window.prompt('這幾本的去向（來源欄）：贈送／現場販售／樣書／損毀／其他', '贈送');
       if (source === null || !source.trim()) return;
       const use = window.prompt('給誰／做什麼（用途欄）', '');
       if (use === null) return;
-      await save(list, (row, i) => ({ state: '已出', source: source.trim(), use: use.trim() || row.data.use || '', out_at: today10() }));
+      await save(list, (row) => ({ state: '已出', source: source.trim(), use: use.trim() || row.data.use || '', out_at: today10() }), button);
     });
-    act('標為預留', async (list) => {
+    act('標為預留', async (list, button) => {
       if (!window.confirm('把勾選的 ' + list.length + ' 本標成「預留」？')) return;
-      await save(list, () => ({ state: '預留' }));
+      await save(list, () => ({ state: '預留' }), button);
     });
-    act('放回在庫', async (list) => {
+    act('放回在庫', async (list, button) => {
       if (!window.confirm('把勾選的 ' + list.length + ' 本放回「在庫」？來源、用途、訂單編號會清掉。')) return;
-      await save(list, () => ({ state: '在庫', source: '', use: '', ship: '', income: '', order_no: '', out_at: '', note: '' }));
+      await save(list, () => ({ state: '在庫', source: '', use: '', ship: '', income: '', order_no: '', out_at: '', note: '' }), button);
     });
+    // 一張單的收入通常只記在第一本；補登的時候很容易每一本都記一次，所以要能一次清掉
+    act('改收入…', async (list, button) => {
+      const now = list.reduce((t, r) => t + (Number(r.data.income) || 0), 0);
+      const typed = window.prompt('勾選的 ' + list.length + ' 本，現在合計收入 ' + nt(now) + ' 元。' + nlText + nlText +
+        '要把每一本的收入改成多少？' + nlText + '・留白 ＝ 清掉（整張訂單的收入只記在第一本就好）' + nlText + '・填數字 ＝ 每一本都改成那個數字', '');
+      if (typed === null) return;
+      const v = typed.trim();
+      const n = Number(v.replace(/[^\d.-]/g, ''));
+      if (v && isNaN(n)) return alert('請填數字，或留白代表清掉。');
+      if (!window.confirm(v ? '把這 ' + list.length + ' 本的收入都改成 ' + nt(n) + ' 元嗎？（原本合計 ' + nt(now) + ' 元）'
+        : '把這 ' + list.length + ' 本的收入清掉嗎？（原本合計 ' + nt(now) + ' 元）')) return;
+      await save(list, () => ({ income: v ? n : '' }), button);
+    });
+    act('改來源／用途…', async (list, button) => {
+      const source = window.prompt('來源要改成什麼？（留白＝不動）', '');
+      if (source === null) return;
+      const use = window.prompt('用途要改成什麼？（留白＝不動）', '');
+      if (use === null) return;
+      const note = window.prompt('備註要改成什麼？（留白＝不動；打一個半形減號 - 代表清空）', '');
+      if (note === null) return;
+      if (!source.trim() && !use.trim() && !note.trim()) return alert('三個都留白，沒有東西要改。');
+      if (!window.confirm('要改這 ' + list.length + ' 本嗎？' + nlText +
+        (source.trim() ? nlText + '來源 → ' + source.trim() : '') +
+        (use.trim() ? nlText + '用途 → ' + use.trim() : '') +
+        (note.trim() ? nlText + '備註 → ' + (note.trim() === '-' ? '（清空）' : note.trim()) : ''))) return;
+      await save(list, (row) => {
+        const patch = {};
+        if (source.trim()) patch.source = source.trim();
+        if (use.trim()) patch.use = use.trim();
+        if (note.trim()) patch.note = note.trim() === '-' ? '' : note.trim();
+        return patch;
+      }, button);
+    });
+
     if (ids.length) {
       const clear = el('button', 'btn quiet');
       clear.type = 'button';
@@ -3899,7 +3968,9 @@ function stockForm(mode, editions) {
     if (!r.ok) return fail(r.message || '沒有成功');
     d.hide();
     alert('已登記出庫：' + edition + ' 第 ' + r.from + (r.count > 1 ? '～' + r.to : '') + ' 本' +
-      (r.income ? '，收入合計 ' + nt(r.income) + ' 元（平均記在每一本上）' : '') + '。');
+      (r.income ? '，收入合計 ' + nt(r.income) + ' 元（平均記在每一本上）' : '') + '。' +
+      (r.income ? nlText + (r.journal && r.journal.wrote ? '日記帳也寫好了（科目：書籍銷售）。'
+        : '⚠ 日記帳沒有寫進去，請按「收入有沒有進日記帳」補。') : ''));
     viewStock();
   });
 
