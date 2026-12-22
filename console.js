@@ -3602,11 +3602,15 @@ async function viewStock() {
       incomeBtn.disabled = false;
       incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
       if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
-      if (!r.missing) return alert(r.text);
+      if (!r.missing && !r.missingOrders) return alert(r.text);
       const list = r.rows.filter((x) => !x.inJournal)
         .map((x) => '・' + x.day + '　' + (x.use || x.source || '（沒寫用途）') + '　' + x.count + ' 本　' + nt(x.total) + ' 元').join(nlText);
-      if (!window.confirm(r.text + nlText + nlText + list + nlText + nlText +
-        '要把這幾筆寫進日記帳嗎？（科目：書籍銷售；同一筆重跑不會變成兩列）')) return;
+      const orderList = (r.orders || [])
+        .map((x) => '・' + x.no + '　' + x.name + '　' + x.quantity + ' 本　' + nt(x.total) + ' 元（' + x.status + '）').join(nlText);
+      if (!window.confirm(r.text + nlText +
+        (list ? nlText + '【庫存頁登記的收入】' + nlText + list + nlText : '') +
+        (orderList ? nlText + '【收了錢但日記帳沒有的訂單】' + nlText + orderList + nlText : '') +
+        nlText + '要把這些寫進日記帳嗎？（科目：書籍銷售；同一筆重跑不會變成兩列）')) return;
       incomeBtn.disabled = true;
       incomeBtn.replaceChildren(el('span', '', '寫入中…'));
       const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome', apply: true });
