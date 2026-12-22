@@ -3655,7 +3655,34 @@ async function viewStock() {
       incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
       showResult('收入有沒有進日記帳', !done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
     });
-    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn);
+    // 舊資料的「↑ 同上」補成真正的姓名與訂單編號（以後寫入時每一本都會寫，不會再有同上）
+    const fillBtn = el('button', 'btn quiet');
+    fillBtn.type = 'button';
+    fillBtn.append(icon('rows'), el('span', '', '補寫每一本的姓名與訂單'));
+    fillBtn.addEventListener('click', async () => {
+      const old = fillBtn.textContent;
+      fillBtn.disabled = true;
+      fillBtn.replaceChildren(el('span', '', '查看中…'));
+      const r = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockfillnames' });
+      fillBtn.disabled = false;
+      fillBtn.replaceChildren(icon('rows'), el('span', '', old));
+      if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+      const lines = (r.rows || []).map((x) => '・第 ' + x.seq + ' 本 → ' + x.use + (x.order ? '（' + x.order + '）' : '（沒有訂單編號）'));
+      const bad = (r.unknown || []).map((x) => '・第 ' + x.seq + ' 本：' + x.why);
+      if (!r.count) return showResult('補寫姓名與訂單', r.text + (bad.length ? nlText + nlText + '判斷不出來的：' + nlText + bad.join(nlText) : ''));
+      if (!window.confirm(r.text + nlText + nlText + lines.slice(0, 40).join(nlText) +
+        (lines.length > 40 ? nlText + '…還有 ' + (lines.length - 40) + ' 本' : '') + nlText + nlText + '要補寫嗎？（只改用途與訂單編號，金額與狀態不動）')) return;
+      fillBtn.disabled = true;
+      fillBtn.replaceChildren(el('span', '', '補寫中…'));
+      const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockfillnames', apply: true });
+      fillBtn.disabled = false;
+      fillBtn.replaceChildren(icon('rows'), el('span', '', old));
+      showResult('補寫姓名與訂單', (!done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text) +
+        (bad.length ? nlText + nlText + '判斷不出來、要自己確認的：' + nlText + bad.join(nlText) : ''));
+      dropRowsCache('book_copy');
+      viewStock();
+    });
+    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn, fillBtn);
     sheet.append(tools);
   }
   const total = list.reduce((t, x) => ({ printed: t.printed + x.printed, used: t.used + x.used, held: t.held + x.held, left: t.left + x.left, income: t.income + x.income }), { printed: 0, used: 0, held: 0, left: 0, income: 0 });
