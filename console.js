@@ -1006,7 +1006,7 @@ async function viewObject(objectId) {
         payBtn.replaceChildren(icon('coin'), el('span', '', '確認收款'));
         if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
         const bad = (r.skipped || []).map((x) => '・' + x.name + '：' + x.why).join('\n');
-        alert(r.text + (bad ? '\n\n這幾筆沒有入帳：\n' + bad : ''));
+        showResult('確認收款', r.text + (bad ? nlText + nlText + '這幾筆沒有入帳：' + nlText + bad : ''));
         Object.keys(chosen).forEach((k) => delete chosen[k]);
         dropRowsCache();
         viewObject(obj.id);
@@ -1049,7 +1049,7 @@ async function viewObject(objectId) {
           if (why === null) return;
           const r = await orderBulkDo('cancel', can.map((x) => x.id), { note: why.trim() });
           if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
-          alert(r.text + ((r.skipped || []).length ? '\n\n這幾筆沒有動：\n' + r.skipped.map((x) => '・' + x).join('\n') : ''));
+          showResult('取消訂單', r.text + ((r.skipped || []).length ? nlText + nlText + '這幾筆沒有動：' + nlText + r.skipped.map((x) => '・' + x).join(nlText) : ''));
           Object.keys(chosen).forEach((k) => delete chosen[k]);
           dropRowsCache();
           viewObject(obj.id);
@@ -1077,7 +1077,7 @@ async function viewObject(objectId) {
         if (start === null || !start.trim()) return;
         const r = await orderBulkDo('receipt', ids, { start: start.trim() });
         if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
-        alert('填好 ' + r.done + ' 筆：\n' + (r.list || []).join('\n') + '\n\n下一個號碼是 ' + r.next);
+        showResult('填收據編號', '填好 ' + r.done + ' 筆：' + nlText + (r.list || []).join(nlText) + nlText + nlText + '下一個號碼是 ' + r.next);
         viewObject(obj.id);
       }));
 
@@ -1091,7 +1091,7 @@ async function viewObject(objectId) {
           const r = await orderBulkDo('ship', ids, { tracking: tracking.trim() });
           if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
           const skipped = (r.skipped || []).map((x) => '・' + x.id + '：' + x.why).join('\n');
-          alert(r.text + (skipped ? '\n\n這幾筆沒有動：\n' + skipped : ''));
+          showResult('出貨', r.text + (skipped ? nlText + nlText + '這幾筆沒有動：' + nlText + skipped : ''));
           dropRowsCache();
           viewObject(obj.id);
         }));
@@ -1569,6 +1569,15 @@ function actionButton(a, obj, row, primary) {
   b.append(icon(a.icon || 'check'), el('span', '', a.label));
   b.addEventListener('click', () => runAction(a, obj, row, b));
   return b;
+}
+
+// 比較長、或分好幾行的回報，一律用可以複製的視窗（瀏覽器的 alert 不給選取也不給複製）。
+// 短短一句話的還是用 alert，不用多開一個抽屜。
+function showResult(title, text, tip) {
+  const body = String(text == null ? '' : text);
+  if (body.indexOf(nlText) !== -1 || body.length > 120) return resultDrawer(title, body, tip);
+  alert(body);
+  return null;
 }
 
 // 動作做完的回報：用抽屜顯示而不是 alert，因為有些回報（例如「送理事會審核」要貼到 LINE 的那一段）
@@ -3417,12 +3426,39 @@ function stockAuditDrawer(r) {
   block('④ 還沒收款的訂單', r.unpaid, [['訂單', (x) => x.id], ['姓名', (x) => x.name], ['本數', (x) => x.qty], ['訂購日', (x) => x.at], ['狀態', (x) => x.status]]);
   block('⑤ 最近出去的', r.recent, [['第幾本', (x) => x.seq], ['出庫日', (x) => x.at], ['來源', (x) => x.from], ['用途', (x) => x.use]]);
 
+  const bar2 = el('div');
+  bar2.style.cssText = 'display:flex;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const copy2 = el('button', 'btn');
+  copy2.type = 'button';
+  copy2.append(icon('doc'), el('span', '', '複製結果'));
+  copy2.addEventListener('click', async () => {
+    // 把摘要與每一區的清單組成純文字，方便貼給別人看
+    const parts = [r.text || ''];
+    const dump = (title, rows, cols) => {
+      if (!rows || !rows.length) return;
+      parts.push('');
+      parts.push(title + '（' + rows.length + '）');
+      rows.forEach((x) => parts.push('・' + cols.map((c) => c(x)).filter((v) => v !== '' && v != null).join('　')));
+    };
+    dump('① 收了錢還沒按出貨', r.waiting, [(x) => x.id, (x) => x.name, (x) => x.qty + ' 本', (x) => x.at, (x) => x.way, (x) => x.status]);
+    dump('② 已出貨但庫存沒標成已出', r.notMarked, [(x) => x.id, (x) => x.name, (x) => x.qty + ' 本', (x) => x.at, (x) => '沒標到 ' + x.bad + ' 本', (x) => '對不到 ' + x.short + ' 本']);
+    dump('③ 寫「在庫」但已經填了來源或用途', r.dirty, [(x) => '第 ' + x.seq + ' 本', (x) => x.from, (x) => x.use, (x) => x.note]);
+    dump('④ 還沒收款的訂單', r.unpaid, [(x) => x.id, (x) => x.name, (x) => x.qty + ' 本', (x) => x.at, (x) => x.status]);
+    dump('⑤ 最近出去的', r.recent, [(x) => '第 ' + x.seq + ' 本', (x) => x.at, (x) => x.from, (x) => x.use]);
+    try {
+      await navigator.clipboard.writeText(parts.join(nlText));
+      copy2.replaceChildren(icon('check'), el('span', '', '複製好了'));
+      setTimeout(() => copy2.replaceChildren(icon('doc'), el('span', '', '複製結果')), 2000);
+    } catch (err) {
+      resultDrawer('盤點結果', parts.join(nlText), '瀏覽器不讓我直接複製，這裡可以自己選取。');
+    }
+  });
   const close = el('button', 'btn quiet');
   close.type = 'button';
   close.textContent = '關閉';
-  close.style.marginTop = '16px';
   close.addEventListener('click', () => d.hide());
-  d.body.append(close);
+  bar2.append(copy2, close);
+  d.body.append(bar2);
   d.scrim.classList.add('on');
   d.drawer.classList.add('on');
   d.body.scrollTop = 0;
@@ -3564,13 +3600,14 @@ async function viewStock() {
       syncBtn.replaceChildren(icon('check'), el('span', '', old));
       if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
       const short = (r.shortShipped || []).map((x) => '・' + x.id + '　' + x.name + '　還差 ' + x.need + ' 本（' + x.status + '）').join(nlText);
-      alert('對完了：' + String.fromCharCode(10) +
-        '・鎖起來（預留）' + r.reserved + ' 本' + String.fromCharCode(10) +
-        '・標成已出 ' + r.shipped + ' 本' + String.fromCharCode(10) +
+      showResult('跟訂單對一下', '對完了：' + nlText +
+        '・鎖起來（預留）' + r.reserved + ' 本' + nlText +
+        '・標成已出 ' + r.shipped + ' 本' + nlText +
         '・放回在庫 ' + r.released + ' 本' +
-        ((r.notes || []).length ? String.fromCharCode(10) + String.fromCharCode(10) + r.notes.join(String.fromCharCode(10)) : '') +
-        ((r.missing || []).length ? String.fromCharCode(10) + String.fromCharCode(10) + '庫存不夠的：' + String.fromCharCode(10) + r.missing.join(String.fromCharCode(10)) : '') +
-        (short ? nlText + nlText + '這幾張已經出貨、但庫存對不到書（系統不會自動扣，要扣請自己到清單上改）：' + nlText + short : ''));
+        ((r.notes || []).length ? nlText + nlText + r.notes.join(nlText) : '') +
+        ((r.missing || []).length ? nlText + nlText + '庫存不夠的：' + nlText + r.missing.join(nlText) : '') +
+        (short ? nlText + nlText + '這幾張已經出貨、但庫存對不到書（系統不會自動扣，要扣請自己到清單上改）：' + nlText + short : ''),
+        '這一段可以整段複製（例如貼給我看）。');
       dropRowsCache('book_copy');
       viewStock();
     });
@@ -3602,7 +3639,7 @@ async function viewStock() {
       incomeBtn.disabled = false;
       incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
       if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
-      if (!r.missing && !r.missingOrders) return alert(r.text);
+      if (!r.missing && !r.missingOrders) return showResult('收入有沒有進日記帳', r.text);
       const list = r.rows.filter((x) => !x.inJournal)
         .map((x) => '・' + x.day + '　' + (x.use || x.source || '（沒寫用途）') + '　' + x.count + ' 本　' + nt(x.total) + ' 元').join(nlText);
       const orderList = (r.orders || [])
@@ -3616,7 +3653,7 @@ async function viewStock() {
       const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome', apply: true });
       incomeBtn.disabled = false;
       incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
-      alert(!done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
+      showResult('收入有沒有進日記帳', !done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
     });
     tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn);
     sheet.append(tools);
@@ -4487,7 +4524,7 @@ async function orderStockDrawer(row) {
     go0.disabled = false;
     go0.replaceChildren(icon('check'), el('span', '', '就這幾本，扣下去'));
     if (!done || !done.ok) return alert('沒有成功：' + ((done && (done.message || done.error)) || '未知原因'));
-    alert(done.text);
+    showResult('從庫存扣書', done.text);
     dropRowsCache('book_copy');
     d.hide();
   });
