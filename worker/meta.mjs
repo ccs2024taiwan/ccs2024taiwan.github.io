@@ -135,7 +135,8 @@ export const objects = [
   {
     id: 'dues', label: '會費繳納', icon: 'coin', sort: 20,
     id_rule: 'D{member}{roc}{plan}', title_field: 'member_name', source: 'd1',
-    extras: { todo: { statuses: ['待對帳'], note: '會費回報等我對帳' } },
+    // show：申請審核那一頁要多顯示哪幾欄（對帳時要看後五碼與金額，不用再點進去）
+    extras: { todo: { statuses: ['待對帳'], note: '會費回報等我對帳', show: ['member_id', 'amount', 'last5', 'pay_date'] } },
     acl: { list: ['staff'], read: ['member', 'staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
       F('created', '回報時間', 'datetime', { ...stf, ...list, from: '回報時間' }),

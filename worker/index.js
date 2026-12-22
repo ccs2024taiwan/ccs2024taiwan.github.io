@@ -1165,8 +1165,19 @@ async function api(request, env, url) {
       binds.push(...words, ...allowed);
     }
     const rows = await env.DB.prepare(
-      'SELECT object_id, id, title, status, updated_at FROM record WHERE deleted_at IS NULL AND (' + parts.join(' OR ') + ') ORDER BY updated_at DESC LIMIT 300'
+      'SELECT object_id, id, title, status, updated_at, data FROM record WHERE deleted_at IS NULL AND (' + parts.join(' OR ') + ') ORDER BY updated_at DESC LIMIT 300'
     ).bind(...binds).all();
+    // 設定庫說這一種資料在這一頁要多看哪幾欄（例如會費要看匯款後五碼）
+    const showCols = {};
+    mine.forEach((o) => {
+      const spec = o.extras.todo === true ? {} : o.extras.todo;
+      const keys = Array.isArray(spec.show) ? spec.show : [];
+      if (!keys.length) return;
+      showCols[o.id] = keys.map((k) => {
+        const f = o.fields.find((x) => x.key === k);
+        return f ? { key: f.key, label: f.label } : { key: k, label: k };
+      });
+    });
     const labels = {};
     meta.objects.forEach((o) => (labels[o.id] = { label: o.label, icon: o.icon }));
     return ok({
@@ -1181,7 +1192,19 @@ async function api(request, env, url) {
           blank: Boolean(spec.blank), note: String(spec.note || ''),
         };
       }),
-      rows: (rows.results || []).map((r) => Object.assign({}, r, labels[r.object_id] || { label: r.object_id, icon: 'rows' })),
+      // 哪幾欄要多顯示（一種資料一組）
+      columns: showCols,
+      rows: (rows.results || []).map((r) => {
+        const cols = showCols[r.object_id];
+        const extra = {};
+        if (cols) {
+          const d = parse(r.data) || {};
+          cols.forEach((c) => { extra[c.key] = d[c.key] == null ? '' : d[c.key]; });
+        }
+        const out = Object.assign({}, r, labels[r.object_id] || { label: r.object_id, icon: 'rows' }, { extra: extra });
+        delete out.data;
+        return out;
+      }),
     });
   }
 

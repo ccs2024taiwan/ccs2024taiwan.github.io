@@ -1984,9 +1984,15 @@ async function viewApprovals() {
     title.style.fontSize = '14px';
     holder.append(title);
     const obj = (META.objects || []).find((o) => o.id === objectId);
-    const table = tableOf(['編號', '內容', '狀態', '最後更新', ''], rows.map((r) => [
-      mono(r.id), r.title || '', tagOf('warn', r.status || '新送來的'), mono(fmtDate(r.updated_at)), '',
-    ]));
+    // 設定庫可以指定這一種資料要多看哪幾欄（例如會費的匯款後五碼，對帳時不用再點進去）
+    const cols = (result.columns || {})[objectId] || [];
+    const table = tableOf(['編號', '內容'].concat(cols.map((c) => c.label)).concat(['狀態', '最後更新', '']),
+      rows.map((r) => [mono(r.id), r.title || '']
+        .concat(cols.map((c) => {
+          const v = (r.extra || {})[c.key];
+          return v == null || v === '' ? '' : /金額|費用/.test(c.label) ? nt(v) + ' 元' : String(v);
+        }))
+        .concat([tagOf('warn', r.status || '新送來的'), mono(fmtDate(r.updated_at)), ''])));
     // 點一列就從右邊滑出完整內容；最後一欄直接放可以按的動作，常用的不必先點開
     Array.from(table.querySelectorAll('tbody tr')).forEach((tr, i) => {
       tr.style.cursor = 'pointer';
