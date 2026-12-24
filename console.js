@@ -2751,6 +2751,104 @@ function reconcile(journal, bank, ym) {
   };
 }
 
+// 對帳：銀行有、日記帳沒有的那一筆，就地補一列日記帳。
+// 日期、金額、收支方向都照銀行那一列帶好，只要挑科目、確認摘要就可以存。
+function bankToJournalDrawer(bankRow, accounts, after) {
+  const d = bankRow || {};
+  const income = Number(d['in']) || 0;
+  const expense = Number(d.out) || 0;
+  const dIn = income > 0;
+  const dr = ensureDrawer();
+  dr.title.replaceChildren(el('span', '', '記到日記帳　' + String(d.date || '').slice(0, 10)));
+  dr.tools.replaceChildren();
+  dr.body.replaceChildren();
+  dr.body.append(hint('這一筆銀行' + (dIn ? '存入' : '支出') + ' ' + nt(dIn ? income : expense) + ' 元，日記帳上沒有。' +
+    '補一列進去就會對上（日期、金額、付款方式都照銀行這一列帶，不用自己填）。'));
+
+  const style = 'font:inherit;font-size:13.5px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%';
+  const field = (label, node, tip) => {
+    const wrap = el('div');
+    wrap.style.margin = '10px 0 0';
+    const k = el('label', '', label);
+    k.style.cssText = 'display:block;font-size:12.5px;color:var(--muted);margin:0 0 4px';
+    wrap.append(k, node);
+    if (tip) { const t = el('p', 'hint', tip); t.style.margin = '4px 0 0'; wrap.append(t); }
+    dr.body.append(wrap);
+    return node;
+  };
+
+  const summary = el('input');
+  summary.type = 'text';
+  summary.style.cssText = style;
+  summary.value = String(d.memo || d.kind || '').trim();
+  field('摘要', summary, '會印在日記帳與收支表上，寫看得懂的那一句就好。');
+
+  const codePick = el('select');
+  codePick.style.cssText = style;
+  const blank = el('option', '', '（請挑一個科目）');
+  blank.value = '';
+  codePick.append(blank);
+  (accounts || []).filter((a) => (dIn ? a.flow === '收入' : a.flow !== '收入')).forEach((a) => {
+    const o = el('option', '', a.code + '　' + a.name);
+    o.value = a.code;
+    codePick.append(o);
+  });
+  field('會計科目', codePick, dIn ? '這是一筆收入，只列收入科目。' : '這是一筆支出，只列支出科目。');
+
+  const target = el('input');
+  target.type = 'text';
+  target.style.cssText = style;
+  field('對象（付給誰／誰付的，可留白）', target);
+
+  const note = el('input');
+  note.type = 'text';
+  note.style.cssText = style;
+  note.value = String(d.note || '').trim();
+  field('備註（可留白）', note);
+
+  const msg = el('p', 'err');
+  msg.hidden = true;
+  dr.body.append(msg);
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;gap:8px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)';
+  const go0 = el('button', 'btn pri');
+  go0.type = 'button';
+  go0.append(icon('check'), el('span', '', '寫進日記帳'));
+  go0.addEventListener('click', async () => {
+    msg.hidden = true;
+    if (!codePick.value) { msg.hidden = false; msg.textContent = '要挑一個會計科目。'; return; }
+    if (!summary.value.trim()) { msg.hidden = false; msg.textContent = '摘要不要留白。'; return; }
+    go0.disabled = true;
+    go0.replaceChildren(el('span', '', '寫入中…'));
+    const picked = (accounts || []).filter((a) => a.code === codePick.value)[0] || {};
+    const res = await db('save', { object: 'journal', id: '', data: {
+      date: String(d.date || '').slice(0, 10),
+      source: '對帳補登', no: '',
+      summary: summary.value.trim(),
+      code: codePick.value, code_name: picked.name || '',
+      income: dIn ? income : '', expense: dIn ? '' : expense,
+      target: target.value.trim(), task: '',
+      method: '銀行',
+      bank_row: String(d.fp || d.__row || '').trim(),   // 指定對到銀行這一列，之後不會再被判成對不到
+      note: note.value.trim(),
+    } });
+    go0.disabled = false;
+    go0.replaceChildren(icon('check'), el('span', '', '寫進日記帳'));
+    if (!res.ok) { msg.hidden = false; msg.textContent = '沒有成功：' + (res.message || res.error); return; }
+    dr.hide();
+    if (typeof after === 'function') after();
+  });
+  const cancel = el('button', 'btn quiet');
+  cancel.type = 'button';
+  cancel.textContent = '取消';
+  cancel.addEventListener('click', () => dr.hide());
+  bar.append(go0, cancel);
+  dr.body.append(bar);
+  dr.scrim.classList.add('on');
+  dr.drawer.classList.add('on');
+  dr.body.scrollTop = 0;
+}
+
 async function viewRecon() {
   $('crumb').textContent = '財務 › 對帳';
   const main = $('main');
@@ -2788,6 +2886,15 @@ async function viewRecon() {
     sheet.append(el('p', 'err', '讀不到銀行明細。請先到試算表按「同步 → 更新設定庫」再按「推上去」，把「銀行明細」這張表也同步過來。'));
     return;
   }
+
+  // 補日記帳時要挑科目
+  const accountRows = await loadAll('account');
+  const accounts = (accountRows || []).map((r) => ({
+    code: String((r.data || {}).code || '').trim(),
+    name: String((r.data || {}).name || '').trim(),
+    // 科目表沒有「收支」欄：4 開頭是收入、5 開頭是支出、9 開頭是暫收暫付
+    flow: /^4/.test(String((r.data || {}).code || '')) ? '收入' : '支出',
+  })).filter((a0) => a0.code);
 
   const months = {};
   journal.concat(bank).forEach((r) => { const m = String((r.data || {}).date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) months[m] = 1; });
@@ -2834,8 +2941,11 @@ async function viewRecon() {
     items.forEach((x) => {
       const tr = el('tr');
       columns.forEach((c) => {
-        const td = el('td', '', c.get(x));
+        const td = el('td');
+        const v = c.get(x);
+        if (v instanceof Node) td.append(v); else td.textContent = v == null ? '' : String(v);
         if (c.right) td.style.cssText = 'text-align:right;font-variant-numeric:tabular-nums';
+        if (c.stop) td.addEventListener('click', (e) => e.stopPropagation()); // 這一格裡的按鈕不要順便把抽屜打開
         tr.append(td);
       });
       // 點一下就開那一筆，可以直接改日期、金額、付款方式，或填銀行列號指定對到哪一列
@@ -2887,6 +2997,15 @@ async function viewRecon() {
       { label: '存入', right: 1, get: (x) => (Number(x.data['in']) ? nt(x.data['in']) : '') },
       { label: '支出', right: 1, get: (x) => (Number(x.data.out) ? nt(x.data.out) : '') },
       { label: '備註', get: (x) => String(x.data.note || '') },
+      // 這一筆銀行有、日記帳沒有：就地補一列日記帳，補完就對得上了
+      { label: '', stop: 1, get: (x) => {
+        const b0 = el('button', 'btn quiet');
+        b0.type = 'button';
+        b0.style.cssText = 'padding:3px 10px;font-size:12px';
+        b0.append(icon('coin'), el('span', '', '記到日記帳'));
+        b0.addEventListener('click', () => bankToJournalDrawer(x.data, accounts, () => { dropRowsCache('journal'); viewRecon(); }));
+        return b0;
+      } },
     ], '都對到了。', 'bank'));
 
     // 現金（LINE Pay 代付）
