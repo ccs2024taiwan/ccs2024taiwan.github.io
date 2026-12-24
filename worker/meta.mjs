@@ -861,7 +861,7 @@ export const menus = [
   { id: 'lib_results', area: 'admin', parent_id: 'g_lib', label: '過往成果', icon: 'doc', kind: 'object', target: 'archive', sort: 34 },
 
   // 財務管理：十個子項目收在裡面
-  { id: 'g_money', area: 'admin', label: '財務', icon: 'book', kind: 'group', sort: 40, roles: ['staff', 'admin', 'board'] },
+  { id: 'g_money', area: 'admin', label: '財務', icon: 'coin', kind: 'group', sort: 40, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_claim', area: 'admin', parent_id: 'g_money', label: '志工請款', icon: 'receipt', kind: 'object', target: 'claim', sort: 41, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_claim_review', area: 'admin', parent_id: 'g_money', label: '請款審核與撥款', icon: 'check', kind: 'page', target: 'claim_review', sort: 42, roles: ['staff', 'admin'] },
   { id: 'fin_expense', area: 'admin', parent_id: 'g_money', label: '支出登錄', icon: 'receipt', kind: 'page', target: 'pay_out', sort: 42, roles: ['staff', 'admin'] },
