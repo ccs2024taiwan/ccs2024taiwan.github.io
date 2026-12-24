@@ -3518,6 +3518,80 @@ async function viewBankImport() {
 }
 
 
+// 哪幾筆收入要補進日記帳：一筆一筆勾，預設全部不勾。
+// （2026-12-24：原本按確定就是「全部補」，結果把搬家前的歷史庫存補了 188 列，跟舊帳重複。）
+function incomeDrawer(r) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '收入有沒有進日記帳'));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const sum = el('p');
+  sum.style.cssText = 'white-space:pre-wrap;font-size:13.5px;line-height:1.9;margin:0 0 6px';
+  sum.textContent = r.text || '';
+  d.body.append(sum);
+  d.body.append(hint('勾起來的才會寫進日記帳，沒勾的不動。' +
+    (r.since ? '　只檢查 ' + r.since + ' 之後的庫存紀錄（更早的在搬家前就記在試算表的日記帳裡了；起算日在「設定與文案 → 庫存收入起算日」改）。' : '')));
+
+  const picked = {};
+  const section = (title, rows, line0) => {
+    if (!rows || !rows.length) return;
+    const h = el('h3', '', title + '（' + rows.length + '）');
+    h.style.cssText = 'font-size:14px;margin:16px 0 6px';
+    d.body.append(h);
+    rows.forEach((x) => {
+      const row = el('label');
+      row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line-soft)';
+      const box = el('input');
+      box.type = 'checkbox';
+      box.style.cssText = 'width:15px;height:15px;margin-top:3px;accent-color:var(--accent);cursor:pointer';
+      box.addEventListener('change', () => { if (box.checked) picked[x.no] = x; else delete picked[x.no]; count(); });
+      row.append(box, el('span', '', line0(x)));
+      d.body.append(row);
+    });
+  };
+  section('庫存頁登記的收入', (r.rows || []).filter((x) => !x.inJournal),
+    (x) => x.day + '　' + (x.use || x.source || '（沒寫用途）') + '　' + x.count + ' 本　' + nt(x.total) + ' 元');
+  section('收了錢但日記帳沒有的訂單', r.orders || [],
+    (x) => x.no + '　' + x.name + '　' + x.quantity + ' 本　' + nt(x.total) + ' 元（' + x.status + '）');
+
+  const msg = el('p', 'hint');
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  const go0 = el('button', 'btn pri');
+  go0.type = 'button';
+  go0.disabled = true;
+  const count = () => {
+    const ids = Object.keys(picked);
+    const total = ids.reduce((t, k) => t + (Number(picked[k].total) || 0), 0);
+    go0.disabled = !ids.length;
+    go0.replaceChildren(icon('check'), el('span', '', ids.length ? '寫進日記帳（' + ids.length + ' 筆　' + nt(total) + ' 元）' : '先勾要補哪幾筆'));
+  };
+  count();
+  go0.addEventListener('click', async () => {
+    const ids = Object.keys(picked);
+    if (!ids.length) return;
+    if (!window.confirm('要把這 ' + ids.length + ' 筆寫進日記帳嗎？' + nlText + nlText +
+      ids.map((k) => '・' + k + '　' + nt(picked[k].total) + ' 元').join(nlText) + nlText + nlText +
+      '寫錯了可以用旁邊的「還原補寫的日記帳」收回。')) return;
+    go0.disabled = true;
+    go0.replaceChildren(el('span', '', '寫入中…'));
+    const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome', apply: true, picks: ids });
+    go0.disabled = false;
+    count();
+    msg.textContent = !done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text;
+    if (done && done.ok) { Object.keys(picked).forEach((k) => delete picked[k]); dropRowsCache('journal'); }
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.addEventListener('click', () => d.hide());
+  bar.append(go0, close);
+  d.body.append(bar, msg);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+}
+
 // 盤點結果：差額與四種「書可能跑去哪裡」的清單，一次攤開給人看
 function stockAuditDrawer(r) {
   const d = ensureDrawer();
@@ -3759,20 +3833,7 @@ async function viewStock() {
       incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
       if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
       if (!r.missing && !r.missingOrders) return showResult('收入有沒有進日記帳', r.text);
-      const list = r.rows.filter((x) => !x.inJournal)
-        .map((x) => '・' + x.day + '　' + (x.use || x.source || '（沒寫用途）') + '　' + x.count + ' 本　' + nt(x.total) + ' 元').join(nlText);
-      const orderList = (r.orders || [])
-        .map((x) => '・' + x.no + '　' + x.name + '　' + x.quantity + ' 本　' + nt(x.total) + ' 元（' + x.status + '）').join(nlText);
-      if (!window.confirm(r.text + nlText +
-        (list ? nlText + '【庫存頁登記的收入】' + nlText + list + nlText : '') +
-        (orderList ? nlText + '【收了錢但日記帳沒有的訂單】' + nlText + orderList + nlText : '') +
-        nlText + '要把這些寫進日記帳嗎？（科目：書籍銷售；同一筆重跑不會變成兩列）')) return;
-      incomeBtn.disabled = true;
-      incomeBtn.replaceChildren(el('span', '', '寫入中…'));
-      const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincome', apply: true });
-      incomeBtn.disabled = false;
-      incomeBtn.replaceChildren(icon('coin'), el('span', '', old));
-      showResult('收入有沒有進日記帳', !done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
+      incomeDrawer(r);
     });
     // 舊資料的「↑ 同上」補成真正的姓名與訂單編號（以後寫入時每一本都會寫，不會再有同上）
     const fillBtn = el('button', 'btn quiet');
@@ -3801,7 +3862,32 @@ async function viewStock() {
       dropRowsCache('book_copy');
       viewStock();
     });
-    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn, fillBtn);
+    // 收拾「收入有沒有進日記帳」補過頭的那幾列（單號 BK- 開頭）
+    const undoIncomeBtn = el('button', 'btn quiet');
+    undoIncomeBtn.type = 'button';
+    undoIncomeBtn.append(icon('out'), el('span', '', '還原補寫的日記帳'));
+    undoIncomeBtn.addEventListener('click', async () => {
+      const old = undoIncomeBtn.textContent;
+      undoIncomeBtn.disabled = true;
+      undoIncomeBtn.replaceChildren(el('span', '', '查看中…'));
+      const r = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincomeundo' });
+      undoIncomeBtn.disabled = false;
+      undoIncomeBtn.replaceChildren(icon('out'), el('span', '', old));
+      if (!r || !r.ok) return alert('沒有成功：' + ((r && (r.message || r.error)) || '未知原因'));
+      if (!r.count) return showResult('還原補寫的日記帳', r.text);
+      const lines0 = (r.rows || []).slice(0, 30).map((x) => '・' + x.date + '　' + x.summary + '　' + nt(x.income) + ' 元');
+      if (!window.confirm(r.text + nlText + nlText + lines0.join(nlText) +
+        ((r.rows || []).length > 30 ? nlText + '…還有 ' + (r.count - 30) + ' 列' : '') + nlText + nlText +
+        '這些是「收入有沒有進日記帳」補寫進去的（單號 BK- 開頭、來源「書籍庫存」）。日記帳的其他列不會動。要全部刪掉嗎？')) return;
+      undoIncomeBtn.disabled = true;
+      undoIncomeBtn.replaceChildren(el('span', '', '還原中…'));
+      const done = await appsScript({ action: 'orderBulk', token: sessionStorageToken(), what: 'stockincomeundo', apply: true });
+      undoIncomeBtn.disabled = false;
+      undoIncomeBtn.replaceChildren(icon('out'), el('span', '', old));
+      showResult('還原補寫的日記帳', !done || !done.ok ? '沒有成功：' + ((done && (done.message || done.error)) || '未知原因') : done.text);
+      dropRowsCache('journal');
+    });
+    tools.append(addBtn, outBtn, fixBtn, syncBtn, auditBtn, incomeBtn, fillBtn, undoIncomeBtn);
     sheet.append(tools);
   }
   const total = list.reduce((t, x) => ({ printed: t.printed + x.printed, used: t.used + x.used, held: t.held + x.held, left: t.left + x.left, income: t.income + x.income }), { printed: 0, used: 0, held: 0, left: 0, income: 0 });
