@@ -20,3 +20,6 @@ backend/
 [LINE]*.txt
 # Cloudflare 本機設定
 .wrangler/
+
+# LINE 收訊伺服器：自己一包、自己部署，不要被官網當成靜態檔送出去
+line-server/
