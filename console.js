@@ -7654,6 +7654,23 @@ async function viewLine() {
     const v = el('div', '', value);
     v.style.cssText = 'font-size:13.5px;margin-top:2px;' + (ok ? '' : 'color:var(--alert)');
     card.append(k, v);
+    // Webhook 網址尾巴帶著金鑰，所以不直接印在畫面上，但要複製得到（設定 LINE、串其他服務時要用）
+    if (label === 'Webhook 網址' && r.webhook) {
+      const copy = el('button', 'btn quiet');
+      copy.type = 'button';
+      copy.style.cssText = 'margin-top:6px;padding:3px 10px;font-size:12px';
+      copy.append(icon('doc'), el('span', '', '複製網址'));
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(r.webhook);
+          copy.replaceChildren(icon('check'), el('span', '', '複製好了'));
+          setTimeout(() => copy.replaceChildren(icon('doc'), el('span', '', '複製網址')), 2000);
+        } catch (err) {
+          resultDrawer('LINE Webhook 網址', r.webhook, '瀏覽器不讓我直接複製，這裡可以自己選取。這串尾巴有金鑰，不要外流。');
+        }
+      });
+      card.append(copy);
+    }
     status.append(card);
   });
   statusBox.append(status);
