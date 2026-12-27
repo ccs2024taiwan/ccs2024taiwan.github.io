@@ -711,6 +711,23 @@ export const objects = [
   },
   {
     // 2026-11-18 搬到 D1：正本在這裡，試算表那張已改名「（舊）」
+    // 跟進紀錄：跟會員、潛在會員接觸過什麼。LINE 來的訊息會自動寫一筆（類型 LINE）。
+    id: 'touch', label: '跟進紀錄', icon: 'clock', sort: 71,
+    title_field: 'who', source: 'd1',
+    extras: { sort: { field: 'date', dir: 'desc' } },
+    acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
+    fields: [
+      F('date', '日期', 'date', { ...stf, ...list, ...req }),
+      F('kind', '類型', 'select', { ...stf, ...list, options: { items: ['LINE', '電話', 'Email', '當面', '其他'], facet: 1 } }),
+      F('who', '對象', 'text', { ...stf, ...list, help: '會員或潛在會員的姓名' }),
+      F('member_id', '會員編號', 'text', { ...stf, ...list }),
+      F('line_id', 'LINE ID', 'text', { ...sec, help: 'LINE 來的訊息會自動填；官網不回傳' }),
+      F('summary', '內容', 'textarea', { ...stf, ...list }),
+      F('reply', '我們的回覆', 'textarea', { ...stf }),
+      F('note', '備註', 'textarea', { ...stf }),
+    ],
+  },
+  {
     id: 'prospect', label: '潛在會員', icon: 'user', sort: 70,
     title_field: 'name', source: 'd1',
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
@@ -841,6 +858,7 @@ export const menus = [
   { id: 'adm_approve', area: 'admin', label: '申請審核', icon: 'check', kind: 'page', target: 'approvals', sort: 11 },
   { id: 'adm_member', area: 'admin', label: '會員', icon: 'user', kind: 'object', target: 'member', sort: 20 },
   { id: 'adm_prospect', area: 'admin', label: '潛在會員', icon: 'user', kind: 'object', target: 'prospect', sort: 21 },
+  { id: 'adm_touch', area: 'admin', label: '跟進紀錄', icon: 'clock', kind: 'object', target: 'touch', sort: 22, roles: ['staff', 'admin'] },
   { id: 'adm_volunteer', area: 'admin', label: '志工', icon: 'user', kind: 'object', target: 'volunteer', sort: 22 },
   { id: 'g_book', area: 'admin', label: '書籍訂購', icon: 'shop', kind: 'group', sort: 23 },
   { id: 'adm_order', area: 'admin', parent_id: 'g_book', label: '訂單', icon: 'shop', kind: 'object', target: 'order', sort: 23 },

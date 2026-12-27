@@ -1545,6 +1545,80 @@ function showDetail(obj, row, box) {
     : '這一筆目前沒有可以按的動作。要改內容請按上面的「編輯」。'));
   box.append(foot);
   loadRelated(obj, row, box);
+  if (obj.id === 'member') loadLineChat(row, box);   // 這位會員跟官方帳號聊過什麼
+}
+
+// 會員抽屜裡的「LINE 對話」：他傳給官方帳號的訊息與照片。
+// 訊息存在另一個資料庫（line-db），圖片在 R2，兩邊都只有秘書處讀得到。
+async function loadLineChat(row, box) {
+  const memberId = String((row.data && row.data.id) || '').trim();
+  const lineId = String((row.data && row.data.line_id) || '').trim();
+  if (!memberId && !lineId) return;
+  const holder = el('div');
+  holder.style.cssText = 'margin-top:18px;padding-top:16px;border-top:1px solid var(--line)';
+  const h = el('h3', '', 'LINE 對話');
+  h.style.cssText = 'font-size:14px;margin:0 0 6px';
+  const info = el('p', 'hint', '讀取中…');
+  holder.append(h, info);
+  box.append(holder);
+
+  const r = await db('line-messages', { memberId: memberId, lineId: lineId, limit: 50 });
+  if (!r || !r.ok) { info.className = 'err'; info.textContent = '讀不到：' + ((r && (r.message || r.error)) || '未知原因'); return; }
+  if (!r.bound) { info.textContent = '這一位還沒有綁定 LINE（請他傳「我是 ' + (memberId || '會員編號') + '」給官方帳號）。'; return; }
+  const rows = r.rows || [];
+  if (!rows.length) { info.textContent = '已經綁定，但還沒有收到他的訊息。'; return; }
+  info.textContent = '最近 ' + rows.length + ' 則（新的在上面）。圖片與檔案存在本會的空間，沒有公開。';
+
+  const listBox = el('div');
+  listBox.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:10px';
+  rows.forEach((m) => {
+    const one = el('div');
+    one.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:8px 10px';
+    const top = el('div');
+    top.style.cssText = 'display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--muted)';
+    top.append(tagOf('plain', m.type || ''), el('span', '', fmtDate(m.created_at)));
+    if (m.media_size) top.append(el('span', '', m.media_size > 1048576 ? (m.media_size / 1048576).toFixed(1) + ' MB' : Math.round(m.media_size / 1024) + ' KB'));
+    one.append(top);
+    if (m.text) {
+      const t = el('p', '', m.text);
+      t.style.cssText = 'margin:4px 0 0;font-size:13.5px;white-space:pre-wrap;word-break:break-word';
+      one.append(t);
+    }
+    if (m.media_key) {
+      const src = DB_URL + '/api/line-media?key=' + encodeURIComponent(m.media_key);
+      const kind = String(m.media_type || '');
+      if (kind.indexOf('image/') === 0) {
+        const img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.style.cssText = 'max-width:100%;border-radius:8px;margin-top:6px;display:block;cursor:pointer';
+        // 圖片要帶通行證，所以用 fetch 取回來再顯示（直接放 src 瀏覽器不會帶 Authorization）
+        mediaBlob(src).then((u) => { if (u) { img.src = u; img.addEventListener('click', () => window.open(u, '_blank')); } });
+        one.append(img);
+      } else {
+        const a0 = el('button', 'btn quiet');
+        a0.type = 'button';
+        a0.style.cssText = 'margin-top:6px;padding:3px 10px;font-size:12px';
+        a0.append(icon('doc'), el('span', '', kind.indexOf('video/') === 0 ? '開啟影片' : kind.indexOf('audio/') === 0 ? '播放語音' : '開啟檔案'));
+        a0.addEventListener('click', async () => { const u = await mediaBlob(src); if (u) window.open(u, '_blank'); });
+        one.append(a0);
+      }
+    }
+    listBox.append(one);
+  });
+  holder.append(listBox);
+}
+
+// 帶著通行證去拿 R2 的檔案，轉成瀏覽器顯示得了的網址
+async function mediaBlob(src) {
+  try {
+    const s0 = session.get();
+    const res = await fetch(src, { headers: s0 && s0.token ? { authorization: 'Bearer ' + s0.token } : {} });
+    if (!res.ok) return '';
+    return URL.createObjectURL(await res.blob());
+  } catch (err) {
+    return '';
+  }
 }
 
 // 這一筆現在可以按哪些動作：看它屬於哪種資料、現在是什麼狀態

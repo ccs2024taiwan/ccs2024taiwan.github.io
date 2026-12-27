@@ -10,11 +10,29 @@
     "not_found_handling": "404-page",
     "html_handling": "none"
   },
+  // LINE API 的兩個網域（下載檔案走 api-data，其餘走 api）
+  "vars": {
+    "LINE_API_BASE": "https://api.line.me",
+    "LINE_DATA_BASE": "https://api-data.line.me"
+  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "ccs",
       "database_id": "2e0b8785-cd78-453a-8e3e-2f9e6ddd42a1"
+    },
+    {
+      // LINE 的訊息紀錄分開放，不要跟會員資料擠在同一個庫
+      "binding": "LINE_DB",
+      "database_name": "line-db",
+      "database_id": "a5f6d5ad-d995-4ca5-af6c-382175faa3dc"
+    }
+  ],
+  // LINE 傳來的圖片、影片、語音、檔案（bucket 不公開，一律經過 Worker 驗通行證才讀得到）
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "line-media"
     }
   ]
 }

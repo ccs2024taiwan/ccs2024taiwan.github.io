@@ -44,6 +44,7 @@
  */
 
 import { SCHEMA } from './schema.js';
+import { lineWebhook } from './line.js';
 import { objects as SEED_OBJECTS, relations as SEED_RELATIONS, menus as SEED_MENUS, settings as SEED_SETTINGS, lineCommands as SEED_LINE } from './meta.mjs';
 
 const JSON_HEADERS = {
@@ -1128,6 +1129,46 @@ async function api(request, env, url) {
     return ok({ updated: true, status: status });
   }
 
+  // ── 這位會員跟官方帳號聊過什麼 ──────────────────────
+  // 點開會員時用。訊息在另一個資料庫（line-db），圖片影片在 R2（line-media）。
+  // 只有秘書處看得到，而且是用管理台的通行證認人，不是另外一組密碼。
+  if (path === 'line-messages' && request.method === 'POST') {
+    if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
+    if (!env.LINE_DB) return ok({ rows: [], note: 'LINE 訊息資料庫還沒綁定' });
+    const b = await request.json().catch(() => ({}));
+    const lineId = String(b.lineId || '').trim();
+    const memberId = String(b.memberId || '').trim();
+    let who = lineId;
+    if (!who && memberId) {
+      const hit = await env.DB.prepare(
+        "SELECT data FROM record WHERE object_id = 'member' AND deleted_at IS NULL AND UPPER(json_extract(data, '$.id')) = ? LIMIT 1"
+      ).bind(memberId.toUpperCase()).first();
+      const data = hit ? parse(hit.data) || {} : {};
+      who = String(data.line_id || '').trim();
+    }
+    if (!who) return ok({ rows: [], bound: false });
+    const limit = Math.min(200, Math.max(1, Number(b.limit) || 50));
+    const rows = await env.LINE_DB.prepare(
+      `SELECT message_id, user_id, type, text, media_key, media_type, media_size, created_at
+         FROM line_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`
+    ).bind(who, limit).all();
+    return ok({ bound: true, lineId: who, rows: rows.results || [] });
+  }
+
+  // 圖片、影片、語音、檔案：bucket 不公開，由這裡驗過通行證再讀出來
+  if (path.indexOf('line-media') === 0 && request.method === 'GET') {
+    if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
+    if (!env.MEDIA) return fail('no_bucket', 500, 'Worker 還沒綁定 R2（wrangler.jsonc 的 r2_buckets）');
+    const key = url.searchParams.get('key') || '';
+    if (!key) return fail('missing_key');
+    const object = await env.MEDIA.get(key);
+    if (!object) return fail('not_found', 404);
+    const headers = new Headers();
+    object.writeHttpMetadata(headers);
+    headers.set('cache-control', 'private, max-age=600');
+    return new Response(object.body, { headers: headers });
+  }
+
   if (path === 'pending') {
     if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
     // 哪些算「等我動作」是每一種資料自己登記的（設定庫 extras.todo）：
@@ -1366,6 +1407,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: JSON_HEADERS });
+    // LINE 官方帳號的 webhook（見 worker/line.js）。不走 /api/，因為 LINE 設定的是固定網址。
+    if (url.pathname === '/line/webhook' && request.method === 'POST') {
+      if (!env.DB) return fail('no_database', 500);
+      try {
+        return await lineWebhook(request, env, ctx);
+      } catch (err) {
+        console.error('LINE webhook 出錯：' + (err && err.stack ? err.stack : err));
+        return new Response(JSON.stringify({ ok: false, error: 'server_error' }), { status: 200, headers: JSON_HEADERS });
+      }
+    }
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       if (!env.DB) return fail('no_database', 500, 'Worker 還沒綁定 D1（wrangler.jsonc 的 d1_databases）');
       try {
