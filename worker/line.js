@@ -252,7 +252,8 @@ async function addTouch(env, info) {
 
 // ── 回覆 ─────────────────────────────────────────────────
 async function lineReply(env, replyToken, text) {
-  const token = env.LINE_CHANNEL_ACCESS_TOKEN;
+  // 兩種名字都認：line-server 那邊叫 LINE_CHANNEL_TOKEN，這裡叫 LINE_CHANNEL_ACCESS_TOKEN，很容易貼錯
+  const token = env.LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_TOKEN;
   if (!token) { console.error('LINE_CHANNEL_ACCESS_TOKEN 還沒設定，回不了話'); return; }
   const base = env.LINE_API_BASE || 'https://api.line.me';
   const res = await fetch(base + '/v2/bot/message/reply', {
