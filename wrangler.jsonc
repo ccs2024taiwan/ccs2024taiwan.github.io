@@ -8,7 +8,10 @@
     "directory": "./",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "html_handling": "none"
+    "html_handling": "none",
+    // 這幾條路一律交給 Worker，不要先去找靜態檔：
+    // 別的 Worker 轉送過來的 POST /line/webhook 會被靜態檔攔成 404（2026-12-28 踩到）
+    "run_worker_first": ["/line/*", "/api/*"]
   },
   // LINE API 的兩個網域（下載檔案走 api-data，其餘走 api）
   "vars": {

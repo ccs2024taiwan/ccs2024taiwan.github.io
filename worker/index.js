@@ -1408,7 +1408,8 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: JSON_HEADERS });
     // LINE 官方帳號的 webhook（見 worker/line.js）。不走 /api/，因為 LINE 設定的是固定網址。
-    if (url.pathname === '/line/webhook' && request.method === 'POST') {
+    // 結尾多一條斜線也認（別人設定時很容易多打）
+    if (url.pathname.replace(/\/+$/, '') === '/line/webhook' && request.method === 'POST') {
       if (!env.DB) return fail('no_database', 500);
       try {
         return await lineWebhook(request, env, ctx);
