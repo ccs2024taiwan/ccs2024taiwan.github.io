@@ -20,6 +20,43 @@
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
 const okJson = (data) => new Response(JSON.stringify({ ok: true, ...data }), { headers: JSON_HEADERS });
 
+// 回給對方的話。設定庫（「設定與文案」）有同名的就用那一份，沒有就用這裡的預設值。
+// 要改字不用動程式：管理台「設定與文案」搜尋「LINE.」就看得到。
+const NL = String.fromCharCode(10);
+const TEXTS = {
+  'LINE.綁定成功': '{{姓名}} 你好，已經把這個 LINE 帳號跟會員編號 {{會員編號}} 綁在一起了。' + NL + NL +
+    '以後在這裡就可以：' + NL +
+    '・活動現場傳「簽到」直接報到，不用排隊簽名' + NL +
+    '・未來會有更多會員專屬服務陸續開通（查會籍到期日、繳費提醒、課程報名…），都在這個對話視窗裡完成' + NL + NL +
+    '有任何問題，直接傳訊息給我們就可以。',
+  'LINE.綁定找不到': '找不到會員編號 {{會員編號}}。請確認大小寫與數字（例如 B11001），或直接傳訊息問我們。',
+  'LINE.簽到成功': '✅ {{姓名}} 簽到成功' + NL + '{{活動}}' + NL + '{{時間}}{{環節}}',
+  'LINE.簽到未綁定': '還不知道你是誰。請先傳「我是 你的會員編號」，例如：我是 B11001',
+  'LINE.簽到沒場次': '{{姓名}} 你好，目前沒有開放簽到的場次。',
+  'LINE.簽到沒報名': '{{姓名}} 你好，你沒有報名「{{活動}}」。要現場報名請找工作人員，他們可以幫你加進名單。',
+  'LINE.簽到重複': '{{姓名}} 你好，你已經簽到過了（{{時間}}），不用再簽一次。',
+};
+// 把 {{變數}} 換成值；沒帶到的變數留白，不會印出 {{...}}
+function fill(text, vars) {
+  return String(text || '').replace(/\{\{([^}]+)\}\}/g, (m, k) => {
+    const v = (vars || {})[String(k).trim()];
+    return v == null ? '' : String(v);
+  });
+}
+
+// 設定庫裡的文案（「文案：LINE.綁定成功」這種鍵）。
+// 不快取：Worker 的 env 會跨請求共用，快取了就要等很久才吃得到剛改好的文案；
+// 一則訊息頂多查一兩次，這點成本換「改完立刻生效」很划算。
+async function textOf(env, key, vars) {
+  let custom = '';
+  try {
+    const row = await env.DB.prepare('SELECT value FROM settings WHERE "key" = ?').bind('文案：' + key).first();
+    custom = row ? String(row.value || '').trim() : '';
+  } catch (err) {
+    console.error('讀文案失敗：' + (err && err.message ? err.message : err));
+  }
+  return fill(custom || TEXTS[key] || '', vars);
+}
 // 「我是 B11001」「我是b11001」「我是 B11001 謝謝」都認得
 const BIND_RE = /^\s*我是\s*([A-Za-z]{1,2}\d{3,6})\b/;
 const SIGNIN_WORDS = ['簽到', '報到', '我到了'];
@@ -103,7 +140,7 @@ async function bindMember(env, userId, memberId) {
   if (!userId) return { message: '讀不到你的 LINE 帳號，請稍後再試一次。', member: null };
   const want = String(memberId || '').trim().toUpperCase();
   const found = await findMember(env, want);
-  if (!found) return { message: '找不到會員編號 ' + want + '。請確認大小寫與數字，或直接問秘書長。', member: null };
+  if (!found) return { message: await textOf(env, 'LINE.綁定找不到', { 會員編號: want }), member: null };
 
   const data = found.data;
   const already = String(data.line_id || '').trim();
@@ -117,8 +154,7 @@ async function bindMember(env, userId, memberId) {
 
   const name = String(data.name || data.person_name || data.group_name || '').trim();
   return {
-    message: name + ' 你好，已經把這個 LINE 帳號跟會員編號 ' + want + ' 綁在一起了。' +
-      '以後直接傳「簽到」就可以在活動現場報到。',
+    message: await textOf(env, 'LINE.綁定成功', { 姓名: name, 會員編號: want }),
     member: { id: found.id, memberId: want, name: name },
   };
 }
@@ -150,24 +186,20 @@ async function memberByLine(env, userId) {
 async function signIn(env, userId) {
   const me = await memberByLine(env, userId);
   if (!me) {
-    return { message: '還不知道你是誰。請先傳「我是 你的會員編號」，例如：我是 B11001', member: null };
+    return { message: await textOf(env, 'LINE.簽到未綁定', {}), member: null };
   }
   const event = await openEvent(env);
   if (!event) {
-    return { message: me.name + ' 你好，目前沒有開放簽到的場次。', member: me };
+    return { message: await textOf(env, 'LINE.簽到沒場次', { 姓名: me.name }), member: me };
   }
 
   const reg = await findRegistration(env, event.id, me.memberId, me.name);
   const at = taipeiNow();
   if (!reg) {
-    return {
-      message: me.name + ' 你好，你沒有報名「' + event.title + '」。' +
-        '要現場報名請找工作人員，他們可以幫你加進名單。',
-      member: me,
-    };
+    return { message: await textOf(env, 'LINE.簽到沒報名', { 姓名: me.name, 活動: event.title }), member: me };
   }
   if (String(reg.data.attend || '').trim() === '出席') {
-    return { message: me.name + ' 你好，你已經簽到過了（' + String(reg.data.attend_at || '') + '），不用再簽一次。', member: me };
+    return { message: await textOf(env, 'LINE.簽到重複', { 姓名: me.name, 時間: String(reg.data.attend_at || '') }), member: me };
   }
   reg.data.attend = '出席';
   reg.data.attend_at = at;
@@ -175,8 +207,10 @@ async function signIn(env, userId) {
     .bind(JSON.stringify(reg.data), new Date().toISOString(), 'LINE 簽到', 'registration', reg.id).run();
 
   return {
-    message: '✅ ' + me.name + ' 簽到成功' + nl() + event.title + nl() + at +
-      (reg.data.session ? nl() + '環節：' + reg.data.session : ''),
+    message: await textOf(env, 'LINE.簽到成功', {
+      姓名: me.name, 活動: event.title, 時間: at,
+      環節: reg.data.session ? NL + '環節：' + reg.data.session : '',
+    }),
     member: me,
   };
 }
@@ -263,8 +297,6 @@ async function lineReply(env, replyToken, text) {
   });
   if (!res.ok) console.error('LINE 回覆失敗 ' + res.status + '：' + (await res.text()).slice(0, 200));
 }
-
-function nl() { return String.fromCharCode(10); }
 
 // 台北時間的「yyyy-MM-dd HH:mm」
 function taipeiNow() {
