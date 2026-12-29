@@ -1654,6 +1654,95 @@ function showResult(title, text, tip) {
   return null;
 }
 
+// 挑一個原因再填說明（動作的 choices）。回傳「原因｜說明」，按取消回 null。
+function chooseDrawer(action, title) {
+  return new Promise((resolve) => {
+    const d = ensureDrawer();
+    const spec = action.choices || {};
+    const items = spec.items || [];
+    d.title.replaceChildren(el('span', '', action.label + '　' + title));
+    d.tools.replaceChildren();
+    d.body.replaceChildren();
+    if (spec.label) d.body.append(hint(spec.label));
+
+    let chosen = null;
+    const detail = el('textarea');
+    detail.rows = 3;
+    detail.style.cssText = 'font:inherit;font-size:13.5px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;margin-top:4px';
+    const detailWrap = el('div');
+    detailWrap.style.cssText = 'margin:10px 0 0';
+    detailWrap.hidden = true;
+    const detailLabel = el('label', '');
+    detailLabel.style.cssText = 'display:block;font-size:12.5px;color:var(--muted)';
+    detailWrap.append(detailLabel, detail);
+
+    const msg = el('p', 'err');
+    msg.hidden = true;
+    const go0 = el('button', 'btn pri');
+    go0.type = 'button';
+    go0.disabled = true;
+    go0.append(icon('check'), el('span', '', '確認'));
+
+    items.forEach((it) => {
+      const wrap = el('label');
+      wrap.style.cssText = 'display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line-soft);cursor:pointer';
+      const radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'reason';
+      radio.style.cssText = 'margin-top:4px;accent-color:var(--accent);cursor:pointer';
+      const box = el('div');
+      const t = el('div', '', it.label || it.value);
+      t.style.cssText = 'font-size:13.5px';
+      box.append(t);
+      if (it.help) {
+        const h = el('div', '', it.help);
+        h.style.cssText = 'font-size:12px;color:var(--muted);margin-top:2px';
+        box.append(h);
+      }
+      radio.addEventListener('change', () => {
+        chosen = it;
+        detailWrap.hidden = false;
+        detailLabel.textContent = it.detail || '補充說明';
+        go0.disabled = false;
+        msg.hidden = true;
+        detail.focus();
+      });
+      wrap.append(radio, box);
+      d.body.append(wrap);
+    });
+    d.body.append(detailWrap, msg);
+
+    const bar = el('div');
+    bar.style.cssText = 'display:flex;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+    let done = false;
+    go0.addEventListener('click', () => {
+      if (!chosen) return;
+      const text = detail.value.trim();
+      if (chosen.need && !text) { msg.hidden = false; msg.textContent = '這一項要寫清楚，這段會原文寄給對方。'; detail.focus(); return; }
+      if (action.confirm && !window.confirm(action.confirm)) return;
+      done = true;
+      d.hide();
+      resolve(chosen.value + (text ? '｜' + text : ''));
+    });
+    const cancel = el('button', 'btn quiet');
+    cancel.type = 'button';
+    cancel.textContent = '取消';
+    cancel.addEventListener('click', () => { d.hide(); if (!done) { done = true; resolve(null); } });
+    bar.append(go0, cancel);
+    d.body.append(bar);
+    d.scrim.classList.add('on');
+    d.drawer.classList.add('on');
+    d.body.scrollTop = 0;
+    // 用叉叉或 Esc 關掉也要當成取消
+    setTimeout(() => {
+      const watch = setInterval(() => {
+        if (done) { clearInterval(watch); return; }
+        if (!d.drawer.classList.contains('on')) { clearInterval(watch); done = true; resolve(null); }
+      }, 300);
+    }, 400);
+  });
+}
+
 // 動作做完的回報：用抽屜顯示而不是 alert，因為有些回報（例如「送理事會審核」要貼到 LINE 的那一段）
 // 需要整段複製；瀏覽器的 alert 不給選取也不給複製（2026-12-19 補）。
 function resultDrawer(title, text, tip) {
@@ -1702,7 +1791,12 @@ function resultDrawer(title, text, tip) {
 
 async function runAction(a, obj, row, button) {
   let note = null;
-  if (a.note) {
+  // 有 choices 的動作（例如「退回申請」）：挑一個原因、再填說明，不要用 prompt 擠在一起
+  if (a.choices && (a.choices.items || []).length) {
+    const picked = await chooseDrawer(a, String(row.title || row.id));
+    if (picked === null) return;
+    note = picked;
+  } else if (a.note) {
     const asked = window.prompt((a.note.label || '請輸入說明') + (a.note.required ? '（必填）' : '（可留白）'), '');
     if (asked === null) return; // 按了取消
     note = asked.trim();

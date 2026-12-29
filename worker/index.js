@@ -86,7 +86,7 @@ async function loadMeta(env) {
       return {
         id: a.id, object: a.object_id, label: a.label, icon: a.icon, kind: a.kind,
         to: a.target, roles: parse(a.roles) || [],
-        confirm: extra.confirm || '', note: extra.note || null,
+        confirm: extra.confirm || '', note: extra.note || null, choices: extra.choices || null,
         from: String(a.when_cond || '').split(',').filter((x) => x !== undefined), sort: a.sort,
       };
     }),
@@ -576,7 +576,7 @@ async function api(request, env, url) {
       ).bind(
         String(a.id), String(a.object), String(a.label), String(a.icon || 'check'), String(a.kind || 'status'),
         a.target == null ? null : String(a.target), JSON.stringify(a.roles || []),
-        JSON.stringify({ confirm: a.confirm || '', note: a.note || null }), String(a.when || ''), Number(a.sort || (i + 1) * 10),
+        JSON.stringify({ confirm: a.confirm || '', note: a.note || null, choices: a.choices || null }), String(a.when || ''), Number(a.sort || (i + 1) * 10),
       )));
     }
     return ok({ written: list.length });
