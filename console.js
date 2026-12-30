@@ -5866,9 +5866,29 @@ async function meetingAttendDrawer(row) {
   d.title.replaceChildren(el('span', '', '結算出席　' + got.name));
   info.className = 'hint';
   info.textContent = got.when + (got.status ? '　' + got.status : '');
-  d.body.append(hint('勾實際出席的志工。有勾＝出席（積分 ' + got.points + '，角色「' + got.role + '」）；LINE 回覆出席卻沒勾＝缺席；回覆請假＝請假；兩種都沒有就不寫。' +
-    '同一場重跑只會更新原本那幾列，不會重複。結算完會順便把會議狀態改成「已召開」，積分在「志工積分」那一頁看得到。'));
-  if ((got.strangers || []).length) d.body.append(el('p', 'err', '這幾位 LINE 回覆的人不在在職志工名單，不會寫入：' + got.strangers.join('、')));
+  if (got.doc && got.doc.url) {
+    const a0 = el('a', '', '開會議紀錄文件');
+    a0.href = got.doc.url;
+    a0.target = '_blank';
+    a0.style.cssText = 'font-size:12.5px';
+    d.body.append(a0);
+  }
+  // 出席以會議紀錄文件的「參與人員」為準；抓不到才退回 LINE 回覆＋手動勾
+  const fromDoc = got.doc || {};
+  if (fromDoc.ok) {
+    d.body.append(hint('已經照會議紀錄勾好了：文件分頁「' + fromDoc.tab + '」的「參與人員」寫了 ' + (fromDoc.names || []).length + ' 位，' +
+      '對到名冊的 ' + (fromDoc.matched || []).length + ' 位（下面已經勾起來）。有出入就直接改勾選再結算。'));
+    if ((fromDoc.unknown || []).length) {
+      d.body.append(el('p', 'err', '紀錄上這幾位對不到志工名冊，不會給分：' + fromDoc.unknown.join('、') +
+        '（名字寫法跟名冊不一樣、或根本不是志工，例如來賓、會員）'));
+    }
+  } else {
+    d.body.append(el('p', 'err', '沒辦法從會議紀錄抓參與人員：' + (fromDoc.why || '沒有會議文件') +
+      '　→ 改用 LINE「#出席」的回覆預先勾選，請自己核對。'));
+  }
+  d.body.append(hint('勾起來＝出席（積分 ' + got.points + '，角色「' + got.role + '」）；LINE 回覆出席卻沒勾＝缺席；回覆請假＝請假；兩種都沒有就不寫。' +
+    '同一場重跑只會更新原本那幾列，不會重複。結算完會順便把會議狀態改成「已召開」，積分在「志工積分」與志工那一頁看得到。'));
+  if ((got.strangers || []).length) d.body.append(el('p', 'hint', '這幾位 LINE 回覆過但不在在職志工名單：' + got.strangers.join('、')));
   if ((got.done || []).length) d.body.append(hint('這一場之前結算過：' + got.done.map((x) => x.who + ' ' + x.attended).join('、') + '。重新勾選後按確認就會更新。'));
 
   const doneOf = {};
@@ -5882,11 +5902,15 @@ async function meetingAttendDrawer(row) {
     const cb = el('input');
     cb.type = 'checkbox';
     cb.style.cssText = 'width:15px;height:15px;accent-color:var(--accent);cursor:pointer';
-    cb.checked = doneOf[p.name] ? doneOf[p.name] === '出席' : p.rsvp === '出席';
+    cb.checked = fromDoc.ok ? Boolean(p.inDoc) : (doneOf[p.name] ? doneOf[p.name] === '出席' : p.rsvp === '出席');
     cb.dataset.who = p.name;
     cb.addEventListener('change', count);
     boxes.push(cb);
-    const tag = p.rsvp === '出席' ? 'LINE 回覆出席' : p.rsvp === '請假' ? 'LINE 回覆請假' : '未回覆';
+    const tag = [
+      p.inDoc ? '會議紀錄有寫' : '',
+      p.outside ? '（通知對象沒列到）' : '',
+      p.rsvp === '出席' ? 'LINE 回覆出席' : p.rsvp === '請假' ? 'LINE 回覆請假' : '',
+    ].filter(Boolean).join('　') || (fromDoc.ok ? '紀錄裡沒有' : '未回覆');
     const note0 = el('small', '', '　' + tag + (doneOf[p.name] ? '　上次結算：' + doneOf[p.name] : ''));
     note0.style.color = 'var(--muted)';
     lab.append(cb, el('span', '', p.name), note0);
@@ -5903,6 +5927,14 @@ async function meetingAttendDrawer(row) {
     go.replaceChildren(icon('check'), el('span', '', '確認結算（出席 ' + n + ' 人）'));
   }
   count();
+  const byDoc = el('button', 'btn quiet');
+  byDoc.type = 'button';
+  byDoc.append(icon('doc'), el('span', '', '照會議紀錄重新勾'));
+  byDoc.disabled = !fromDoc.ok;
+  byDoc.addEventListener('click', () => {
+    boxes.forEach((b) => { b.checked = (fromDoc.matched || []).indexOf(b.dataset.who) !== -1; });
+    count();
+  });
   const all = el('button', 'btn quiet');
   all.type = 'button';
   all.textContent = '全部到齊';
@@ -5933,7 +5965,7 @@ async function meetingAttendDrawer(row) {
   close.addEventListener('click', () => d.hide());
   const bar = el('div');
   bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
-  bar.append(go, all, none, close);
+  bar.append(go, byDoc, all, none, close);
   d.body.append(bar, msg);
 }
 
