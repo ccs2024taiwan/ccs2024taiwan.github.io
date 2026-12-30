@@ -425,6 +425,7 @@ function go(key) {
   if (key === 'yearly') return viewYearly();
   if (key === 'cash') return viewCash();
   if (key === 'bankimport') return viewBankImport();
+  if (key === 'newebpay') return viewNewebPayout();
   if (key === 'stock') return viewStock();
   if (key === 'pay_in') return viewLedgerEntry('in');
   if (key === 'pay_out') return viewLedgerEntry('out');
@@ -2833,22 +2834,49 @@ function reconcile(journal, bank, ym) {
   const J = take(journal);
   const B = take(bank);
 
+  // 藍新撥款：刷卡那天的收入記在付款方式「其他」（錢還在藍新那裡），月底整批扣掉手續費
+  // 才匯進第一銀行。所以掛同一個撥款批號的那幾列（幾筆刷卡收入＋一筆手續費支出）
+  // 合成「撥款日入帳淨額」那一筆，再拿去對銀行明細上那一筆淨額。
+  const npOf = (d) => (/^藍新/.test(String(d.batch || '').trim()) ? String(d.batch).trim() : '');
+  const npGroups = {};
+  J.forEach((d) => { const b = npOf(d); if (b) (npGroups[b] = npGroups[b] || []).push(d); });
+  const payouts = Object.keys(npGroups).sort().map((b) => {
+    const rows = npGroups[b];
+    const gross = rows.reduce((t, d) => t + (Number(d.income) || 0), 0);
+    const fee = rows.reduce((t, d) => t + (Number(d.expense) || 0), 0);
+    const feeRow = rows.filter((d) => (Number(d.expense) || 0) > 0)[0];
+    const date = (feeRow && String(feeRow.date || '').slice(0, 10)) ||
+      rows.map((d) => String(d.date || '').slice(0, 10)).sort().pop() ||
+      ((/(\d{4}-\d{2}-\d{2})/.exec(b) || [])[1] || '');
+    return { batch: b, date: date, gross: gross, fee: fee, net: gross - fee,
+      count: rows.filter((d) => (Number(d.income) || 0) > 0).length, rows: rows };
+  });
+
   // 日記帳：付款方式「銀行」的才一筆一筆對；LINE Pay／現金 另外一區；其他不對帳
-  const bankJ = J.filter((d) => String(d.method || '').trim() === '銀行');
+  // （藍新撥款那幾列不管付款方式是什麼，都換成上面合成的那一筆淨額）
+  const bankJ = J.filter((d) => String(d.method || '').trim() === '銀行' && !npOf(d))
+    .concat(payouts.filter((p) => p.net).map((p) => ({
+      date: p.date, source: '藍新撥款', no: p.batch,
+      summary: '藍新撥款（刷卡 ' + p.count + ' 筆 ' + p.gross + ' 元 − 手續費 ' + p.fee + ' 元）',
+      code: '', income: p.net, expense: 0, method: '銀行', batch: p.batch, payout: p,
+    })));
   const cashJ = J.filter((d) => CASH_METHODS.indexOf(String(d.method || '').trim()) !== -1);
 
-  // 同一個付款批號合併成一筆
-  const batchTotal = {};
+  // 同一個付款批號合併成一筆：收入減支出的淨額去對銀行那一筆
+  // （志工撥款是純支出；藍新撥款是刷卡收入扣掉手續費，淨額才是銀行入帳的金額）
+  const batchNet = {};
   bankJ.forEach((d) => {
     const b = String(d.batch || '').trim();
     if (!b) return;
-    batchTotal[b] = (batchTotal[b] || 0) + (Number(d.expense) || 0);
+    batchNet[b] = (batchNet[b] || 0) + (Number(d.income) || 0) - (Number(d.expense) || 0);
   });
+  const batchDir = (b) => ((batchNet[b] || 0) > 0 ? 'in' : 'out');
+  const batchAmt = (b) => Math.abs(batchNet[b] || 0);
 
   const bankMatches = (d) => {
     const batch = String(d.batch || '').trim();
-    const dir = batch ? 'out' : reconDir(d.income, d.expense);
-    const amount = batch ? batchTotal[batch] : reconAmount(d.income, d.expense);
+    const dir = batch ? batchDir(batch) : reconDir(d.income, d.expense);
+    const amount = batch ? batchAmt(batch) : reconAmount(d.income, d.expense);
     if (!amount) return [];
     return B.filter((b) => {
       const bDir = (Number(b['in']) || 0) > 0 ? 'in' : 'out';
@@ -2884,13 +2912,23 @@ function reconcile(journal, bank, ym) {
     if (isCashRow(b) && bDir === 'out') return; // 現金取款另外一區處理
     const hit = bankJ.some((d) => {
       const batch = String(d.batch || '').trim();
-      const dir = batch ? 'out' : reconDir(d.income, d.expense);
+      const dir = batch ? batchDir(batch) : reconDir(d.income, d.expense);
       if (dir !== bDir) return false;
-      const amount = batch ? batchTotal[batch] : reconAmount(d.income, d.expense);
+      const amount = batch ? batchAmt(batch) : reconAmount(d.income, d.expense);
       return amount === bAmount && daysApart(d.date, b.date) <= RECON_DAYS;
     });
     if (!hit) bankUnmatched.push({ data: b, row: srcOf.get(b) });
   });
+
+  // 等藍新撥款：備註有藍新、還沒掛上撥款批號的收入。
+  // 這些錢還在藍新那裡（＝「應收帳款－藍新」的餘額），跨月的交易會留在這一區等下個月撥款。
+  const awaitingRows = J
+    .filter((d) => /藍新/.test(String(d.note || '')) && !String(d.batch || '').trim() && (Number(d.income) || 0) > 0)
+    .sort((a, b) => (String(a.date || '') < String(b.date || '') ? -1 : 1));
+  const awaiting = {
+    rows: awaitingRows.map((d) => ({ data: d, row: srcOf.get(d) })),
+    total: awaitingRows.reduce((t, d) => t + (Number(d.income) || 0), 0),
+  };
 
   // 這個月的合計
   const sum = (arr, pick) => arr.reduce((t, x) => t + (Number(pick(x)) || 0), 0);
@@ -2916,6 +2954,8 @@ function reconcile(journal, bank, ym) {
     },
     journalUnmatched: journalUnmatched,
     bankUnmatched: bankUnmatched,
+    payouts: payouts.map((p) => Object.assign({}, p, { matched: bankMatches({ batch: p.batch, income: p.net, expense: 0, date: p.date }).length === 1 })),
+    awaiting: awaiting,
   };
 }
 
@@ -3031,6 +3071,7 @@ async function viewRecon() {
   sheet.style.borderRadius = 'var(--r)';
   main.append(sheet);
   sheet.append(hint('銀行明細對日記帳：同方向、同金額、日期相差 3 天以內就算對上；同一個付款批號的幾筆會合併起來對。LINE Pay 不是另一個帳戶（從銀行領現金、再用 LINE Pay 轉給請款人），所以另外一區用「現金取款合計」對「代付支出合計」。'));
+  sheet.append(hint('藍新刷卡：刷卡那天先記收入（付款方式「其他」），錢月底扣掉手續費才匯進銀行。把藍新後台的撥款明細丟進「藍新撥款」那一頁，系統會把這批的刷卡收入掛上同一個撥款批號、補寫一筆手續費，這裡就會拿「刷卡合計減手續費」的淨額去對銀行那一筆。'));
   sheet.append(hint('下面兩張表的每一列都可以點開來改：日期打錯、金額少一個 0、付款方式選錯邊，改完按上面的「改完重算」就會重對。真的有兩筆同額分不出來時，在日記帳那一筆填「銀行列號」就當作已指定。'));
 
   const loadAll = async (object) => {
@@ -3175,6 +3216,35 @@ async function viewRecon() {
         return b0;
       } },
     ], '都對到了。', 'bank'));
+
+    // 藍新撥款：已經對過的批次，跟還沒撥款的刷卡收入
+    const npWrap = el('div');
+    const nh = el('h2', '', '藍新撥款');
+    nh.style.cssText = 'font-size:14px;margin:0 0 8px;color:var(--ink)';
+    npWrap.append(nh);
+    const mine = (r.payouts || []).filter((p) => String(p.date || '').slice(0, 7) === ym);
+    npWrap.append(el('p', 'hint', mine.length
+      ? '這個月有 ' + mine.length + ' 批撥款，共刷卡 ' + nt(mine.reduce((t, p) => t + p.gross, 0)) + ' 元、手續費 ' + nt(mine.reduce((t, p) => t + p.fee, 0)) + ' 元、入帳淨額 ' + nt(mine.reduce((t, p) => t + p.net, 0)) + ' 元。'
+      : '這個月還沒有對過藍新撥款。藍新後台下載撥款明細後，到「藍新撥款」那一頁丟進來就會出現在這裡。'));
+    out.append(npWrap);
+    if (mine.length) {
+      out.append(finTable([
+        { label: '撥款批號', get: (p) => p.batch },
+        { label: '撥款日', get: (p) => p.date },
+        { label: '刷卡筆數', right: 1, get: (p) => String(p.count) },
+        { label: '刷卡合計', right: 1, get: (p) => nt(p.gross) },
+        { label: '手續費', right: 1, get: (p) => nt(p.fee) },
+        { label: '入帳淨額', right: 1, strong: 1, get: (p) => nt(p.net) },
+        { label: '銀行明細', get: (p) => (p.matched ? '✔ 對到了' : '還沒對到') },
+      ], mine, 'recon.payout'));
+    }
+    out.append(rowTable('　等藍新撥款（錢還在藍新那裡，合計 ' + nt(r.awaiting.total) + ' 元）', r.awaiting.rows, [
+      { label: '刷卡日', get: (x) => String(x.data.date || '').slice(0, 10) },
+      { label: '摘要', get: (x) => String(x.data.summary || '') },
+      { label: '科目', get: (x) => String(x.data.code || '') },
+      { label: '金額', right: 1, get: (x) => nt(x.data.income) },
+      { label: '備註', get: (x) => String(x.data.note || '') },
+    ], '沒有等撥款的刷卡收入。', 'journal'));
 
     // 現金（LINE Pay 代付）
     const cashWrap = el('div');
@@ -3577,6 +3647,95 @@ function loadSheetJs() {
   return sheetJsReady;
 }
 
+// 藍新後台下載的「撥款明細」：欄名各版本不太一樣，所以自己找標題列（跟匯入銀行對帳單同一套）。
+// 認得的欄：交易序號（藍新的 TradeNo）、商店訂單編號、交易金額、手續費、實撥金額、撥款日期。
+function newebRowsFrom(grid) {
+  const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, '');
+  const hasTrade = (r) => (r || []).some((v) => /交易序號|交易編號|藍新單號/.test(clean(v)));
+  const at = (grid || []).findIndex(hasTrade);
+  if (at < 0) {
+    const head0 = ((grid || [])[0] || []).map(clean).filter(Boolean).slice(0, 12).join('、');
+    return { error: '這個檔案裡找不到「交易序號」那一欄，可能不是撥款明細，或欄名不一樣。' + (head0 ? '（第一列看到的欄名：' + head0 + '）' : '') };
+  }
+  const head = (grid[at] || []).map(clean);
+  const col = (re) => head.findIndex((x) => re.test(x));
+  const idx = {
+    trade: col(/交易序號|交易編號|藍新單號/),
+    order: col(/商店訂單編號|訂單編號|商店訂單/),
+    amount: col(/交易金額|訂單金額|^金額/),
+    fee: col(/手續費|服務費/),
+    net: col(/實撥|撥款金額|淨額|應撥/),
+    day: col(/撥款日|入帳日|匯款日/),
+    tradeDay: col(/交易日|付款日|請款日/),
+    type: col(/付款方式|交易方式|支付方式/),
+  };
+  if (idx.trade < 0) return { error: '找不到交易序號那一欄。（看到的欄名：' + head.filter(Boolean).slice(0, 12).join('、') + '）' };
+  const num = (v) => {
+    const n = Number(String(v == null ? '' : v).replace(/[,\s元$]/g, ''));
+    return isNaN(n) || !n ? 0 : n;
+  };
+  const date = (v) => {
+    const t = String(v == null ? '' : v).trim();
+    const m = /(\d{4})[-/.年]?(\d{1,2})[-/.月]?(\d{1,2})/.exec(t);
+    if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+    const d = new Date(t);
+    return isNaN(d) ? '' : [d.getFullYear(), ('0' + (d.getMonth() + 1)).slice(-2), ('0' + d.getDate()).slice(-2)].join('-');
+  };
+  const text = (r, i) => (i < 0 ? '' : String(r[i] == null ? '' : r[i]).trim());
+  const rows = [];
+  const bad = [];
+  grid.slice(at + 1).forEach((r) => {
+    if (!r || !r.length) return;
+    const trade = text(r, idx.trade);
+    if (!trade || /合計|小計|總計/.test(trade)) {
+      if ((r || []).some((v) => String(v || '').trim()) && /合計|小計|總計/.test(r.join(''))) return;
+      if ((r || []).some((v) => String(v || '').trim())) bad.push(r.join(' ').slice(0, 40));
+      return;
+    }
+    const amount = num(r[idx.amount]);
+    const fee = num(r[idx.fee]);
+    const net = num(r[idx.net]) || (amount - fee);
+    rows.push({
+      trade: trade, order: text(r, idx.order), amount: amount, fee: fee, net: net,
+      day: date(r[idx.day]), tradeDay: date(r[idx.tradeDay]), type: text(r, idx.type),
+    });
+  });
+  const days = rows.map((x) => x.day).filter(Boolean).sort();
+  return {
+    rows: rows, bad: bad,
+    day: days.length ? days[days.length - 1] : '',
+    gross: rows.reduce((t, x) => t + x.amount, 0),
+    fee: rows.reduce((t, x) => t + x.fee, 0),
+    net: rows.reduce((t, x) => t + x.net, 0),
+  };
+}
+
+// 撥款明細的每一筆，對回日記帳裡的那一列。
+// 先用備註裡的「藍新 交易序號」對；對不到再用單號（書籍訂單早期只記「藍新」沒記序號）。
+function newebMatch(rows, journal) {
+  const J = (journal || []).map((r) => ({ row: r, d: r.data || r }));
+  const byTrade = {};
+  const byNo = {};
+  J.forEach((x) => {
+    if (!(Number(x.d.income) || 0)) return;
+    const m = /藍新\s*([A-Za-z0-9_-]+)/.exec(String(x.d.note || ''));
+    if (m) byTrade[m[1]] = byTrade[m[1]] || x;
+    const no = String(x.d.no || '').trim();
+    if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) byNo[no] = byNo[no] || x;
+  });
+  return (rows || []).map((x) => {
+    const hit = byTrade[x.trade] || (x.order ? (byNo[x.order] || byNo[String(x.order).replace(/R\d{6}$/, '')]) : null) || null;
+    const d = hit ? hit.d : null;
+    const batch = d ? String(d.batch || '').trim() : '';
+    const same = d ? (Number(d.income) || 0) === x.amount : false;
+    return {
+      file: x, hit: hit, data: d, batch: batch, same: same,
+      how: !d ? '' : (byTrade[x.trade] ? '交易序號' : '訂單編號'),
+      why: !d ? '日記帳裡找不到這筆刷卡收入' : batch ? '已經掛過批號 ' + batch : !same ? '金額跟日記帳不一樣' : '',
+    };
+  });
+}
+
 async function viewBankImport() {
   $('crumb').textContent = '財務 › 匯入對帳單';
   const main = $('main');
@@ -3683,6 +3842,273 @@ async function viewBankImport() {
   ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.style.borderColor = 'var(--accent)'; }));
   ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.style.borderColor = 'var(--line)'; }));
   drop.addEventListener('drop', (ev) => { const f = ev.dataTransfer.files[0]; if (f) read(f); });
+}
+
+
+// 藍新撥款對帳：把藍新後台下載的撥款明細丟進來，對出這批包含哪些交易序號，
+// 把日記帳裡那幾筆刷卡收入掛上同一個撥款批號，再補寫一筆手續費支出（5900 銀行手續費）。
+// 之後「對帳」那一頁就會拿「刷卡合計減手續費」的淨額去對銀行明細上那一筆入帳。
+// 一次會改很多列，所以一律：先預覽 → 逐筆勾選 → 可以整批還原。
+async function viewNewebPayout() {
+  $('crumb').textContent = '財務 › 藍新撥款';
+  const main = $('main');
+  main.replaceChildren();
+  const head = el('div', 'head');
+  const box = el('div');
+  const info = el('p', '', '把藍新後台下載的撥款明細丟進來');
+  box.append(el('h1', 'page', '藍新撥款'), info);
+  head.append(box, el('span', 'sp'));
+  main.append(head);
+  const sheet = el('div', 'sheet');
+  sheet.style.borderRadius = 'var(--r)';
+  main.append(sheet);
+  sheet.append(hint('線上刷卡在刷卡那天就記了收入（付款方式「其他」、備註「藍新＋交易序號」），錢是月底扣掉手續費才整批匯進第一銀行。' +
+    '把撥款明細（.csv／.xls／.xlsx）丟進來，系統會對出這批有哪些交易、幫那幾列掛上同一個撥款批號，並補寫一筆手續費支出（5900 銀行手續費，憑證欄留空給您事後補電子發票號碼）。'));
+  sheet.append(hint('勾起來的才會掛批號，沒勾的不動。對完可以在下面「已經對過的批次」按還原，把批號清掉、手續費那一列刪掉。'));
+
+  const drop = el('div');
+  drop.style.cssText = 'border:1.5px dashed var(--line);border-radius:12px;padding:28px 18px;text-align:center;margin:4px 0 16px;cursor:pointer;background:var(--sub)';
+  const dropText = el('p', '', '把撥款明細拖進來，或點一下選檔案');
+  dropText.style.cssText = 'margin:0;color:var(--muted);font-size:13px';
+  drop.append(dropText);
+  const picker = el('input');
+  picker.type = 'file';
+  picker.accept = '.csv,.xls,.xlsx,text/csv';
+  picker.style.display = 'none';
+  sheet.append(drop, picker);
+  const out = el('div');
+  const done0 = el('div');
+  sheet.append(out, done0);
+
+  const loadAll = async (object) => {
+    const first = await db('list', { object: object, limit: 1000 });
+    if (!first.ok) return null;
+    const rows = first.rows || [];
+    let cursor = first.nextCursor;
+    while (cursor && rows.length < 20000) {
+      const more = await db('list', { object: object, limit: 1000, cursor: cursor });
+      if (!more.ok || !(more.rows || []).length) break;
+      rows.push.apply(rows, more.rows);
+      cursor = more.nextCursor;
+    }
+    return rows;
+  };
+
+  // 已經對過的批次：每一批都可以整批還原
+  const paintDone = async () => {
+    done0.replaceChildren(el('p', 'hint', '讀取中…'));
+    const journal = await loadAll('journal');
+    if (!journal) { done0.replaceChildren(el('p', 'err', '讀不到日記帳')); return; }
+    const groups = {};
+    journal.forEach((r) => {
+      const d = r.data || {};
+      const b = String(d.batch || '').trim();
+      if (!/^藍新/.test(b)) return;
+      (groups[b] = groups[b] || []).push(r);
+    });
+    done0.replaceChildren();
+    const keys = Object.keys(groups).sort().reverse();
+    const h = el('h2', '', '已經對過的批次（' + keys.length + '）');
+    h.style.cssText = 'font-size:14px;margin:24px 0 8px;color:var(--ink)';
+    done0.append(h);
+    if (!keys.length) { done0.append(el('p', 'hint', '還沒有對過的撥款批次。')); return; }
+    const msg0 = el('p', 'hint');
+    keys.forEach((b) => {
+      const rows = groups[b];
+      const gross = rows.reduce((t, r) => t + (Number((r.data || {}).income) || 0), 0);
+      const fee = rows.reduce((t, r) => t + (Number((r.data || {}).expense) || 0), 0);
+      const feeRows = rows.filter((r) => (Number((r.data || {}).expense) || 0) > 0);
+      const keep = rows.filter((r) => (Number((r.data || {}).expense) || 0) <= 0);
+      const line0 = el('div');
+      line0.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;padding:7px 0;border-bottom:1px solid var(--line-soft)';
+      line0.append(el('b', '', b), el('span', '', '刷卡 ' + keep.length + ' 筆 ' + nt(gross) + ' 元　手續費 ' + nt(fee) + ' 元　入帳淨額 ' + nt(gross - fee) + ' 元'));
+      const undo = el('button', 'btn quiet');
+      undo.type = 'button';
+      undo.style.cssText = 'padding:3px 10px;font-size:12px';
+      undo.append(icon('close'), el('span', '', '還原這一批'));
+      undo.addEventListener('click', async () => {
+        if (!window.confirm('要還原 ' + b + ' 嗎？' + nlText + nlText +
+          '・' + keep.length + ' 筆刷卡收入的撥款批號會清掉（收入本身不動）' + nlText +
+          '・手續費那一列（' + nt(fee) + ' 元）會刪掉' + nlText + nlText +
+          '還原後這一批就會回到「等藍新撥款」。')) return;
+        undo.disabled = true;
+        let bad = '';
+        if (keep.length) {
+          const r1 = await db('save-many', { object: 'journal', rows: keep.map((r) => ({ id: r.id, data: { batch: '' } })), who: '還原藍新撥款' });
+          if (!r1.ok) bad = r1.message || r1.error;
+        }
+        for (const fr of feeRows) {
+          const r2 = await db('remove', { object: 'journal', id: fr.id, who: '還原藍新撥款' });
+          if (!r2.ok) bad = bad || (r2.message || r2.error);
+        }
+        dropRowsCache('journal');
+        if (bad) { msg0.className = 'err'; msg0.textContent = '沒有完全成功：' + bad; undo.disabled = false; return; }
+        msg0.className = 'hint';
+        msg0.textContent = b + ' 已經還原。';
+        paintDone();
+      });
+      line0.append(undo);
+      done0.append(line0);
+    });
+    done0.append(msg0);
+  };
+
+  const read = async (file) => {
+    out.replaceChildren(el('p', 'hint', '讀取中…'));
+    let grid = null;
+    try {
+      if (/\.csv$/i.test(file.name)) {
+        grid = parseCsv(await file.text());
+      } else {
+        const XLSX = await loadSheetJs();
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const first = wb.Sheets[wb.SheetNames[0]];
+        grid = XLSX.utils.sheet_to_json(first, { header: 1, raw: false, defval: '' });
+      }
+    } catch (err) {
+      out.replaceChildren(el('p', 'err', '讀不了這個檔案：' + (err.message || err)));
+      return;
+    }
+    const got = newebRowsFrom(grid);
+    if (got.error) { out.replaceChildren(el('p', 'err', got.error)); return; }
+    if (!got.rows.length) { out.replaceChildren(el('p', 'err', '這個檔案裡沒有看得懂的交易列。')); return; }
+    out.replaceChildren(el('p', 'hint', '對日記帳中…'));
+    const journal = await loadAll('journal');
+    if (!journal) { out.replaceChildren(el('p', 'err', '讀不到日記帳')); return; }
+    preview(file.name, got, newebMatch(got.rows, journal));
+  };
+
+  const preview = (name, got, hits) => {
+    out.replaceChildren();
+    out.append(el('p', '', name + '：讀到 ' + got.rows.length + ' 筆交易，刷卡合計 ' + nt(got.gross) + ' 元、手續費 ' + nt(got.fee) + ' 元、實撥 ' + nt(got.net) + ' 元'));
+    if (got.bad.length) out.append(el('p', 'hint', '有 ' + got.bad.length + ' 列沒有交易序號，會跳過（通常是表頭或小計）。'));
+
+    // 撥款日：檔案上有就帶進來，沒有就自己填；撥款批號照撥款日取
+    const bar0 = el('div');
+    bar0.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 14px';
+    const dayIn = el('input');
+    dayIn.type = 'date';
+    dayIn.value = got.day || today10();
+    dayIn.style.cssText = 'font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink)';
+    const batchTag = el('b', '', '');
+    const batchOf = () => '藍新撥款 ' + (dayIn.value || today10());
+    const showBatch = () => { batchTag.textContent = batchOf(); };
+    dayIn.addEventListener('change', showBatch);
+    showBatch();
+    const lb = el('span', '', '撥款日（匯進第一銀行那一天）：');
+    lb.style.cssText = 'font-size:12.5px;color:var(--muted)';
+    bar0.append(lb, dayIn, el('span', '', '撥款批號：'), batchTag);
+    out.append(bar0);
+
+    const picked = {};
+    const rowsBox = el('div');
+    out.append(rowsBox);
+    const msg = el('p', 'hint');
+    const go = el('button', 'btn pri');
+    go.type = 'button';
+    const count = () => {
+      const ids = Object.keys(picked);
+      go.disabled = !ids.length;
+      go.replaceChildren(icon('check'), el('span', '', ids.length
+        ? '掛上批號並補寫手續費（' + ids.length + ' 筆　' + nt(ids.reduce((t, k) => t + (Number((picked[k].data || {}).income) || 0), 0)) + ' 元）'
+        : '先勾要掛批號的那幾筆'));
+    };
+    const boxes = [];
+    hits.forEach((x, i) => {
+      const row = el('label');
+      row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line-soft)';
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.style.cssText = 'width:15px;height:15px;margin-top:3px;accent-color:var(--accent);cursor:pointer';
+      const key = String(i);
+      const okRow = !!x.data && !x.batch && x.same;
+      cb.disabled = !okRow;
+      cb.checked = okRow && x.how === '交易序號';
+      if (cb.checked) picked[key] = x;
+      cb.addEventListener('change', () => { if (cb.checked) picked[key] = x; else delete picked[key]; count(); });
+      boxes.push(cb);
+      const txt = x.file.trade + '　' + nt(x.file.amount) + ' 元' + (x.file.fee ? '（手續費 ' + nt(x.file.fee) + '）' : '') +
+        (x.file.order ? '　' + x.file.order : '') +
+        (x.data ? '　→　' + String(x.data.date || '').slice(0, 10) + ' ' + String(x.data.summary || '') + ' ' + nt(x.data.income) + ' 元（照' + x.how + '對到）' : '') +
+        (x.why ? '　⚠ ' + x.why : '');
+      const span = el('span', '', txt);
+      if (x.why) span.style.color = 'var(--alert)';
+      row.append(cb, span);
+      rowsBox.append(row);
+    });
+    count();
+
+    const bar = el('div');
+    bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0';
+    const all = el('button', 'btn quiet');
+    all.type = 'button';
+    all.textContent = '全部勾起來';
+    all.addEventListener('click', () => { boxes.forEach((cb) => { if (!cb.disabled && !cb.checked) cb.click(); }); });
+    const none = el('button', 'btn quiet');
+    none.type = 'button';
+    none.textContent = '全部不勾';
+    none.addEventListener('click', () => { boxes.forEach((cb) => { if (cb.checked) cb.click(); }); });
+    const cancel = el('button', 'btn quiet');
+    cancel.type = 'button';
+    cancel.textContent = '取消';
+    cancel.addEventListener('click', () => out.replaceChildren());
+    bar.append(go, all, none, cancel);
+    out.append(bar, msg);
+
+    go.addEventListener('click', async () => {
+      const ids = Object.keys(picked);
+      if (!ids.length) return;
+      const batch = batchOf();
+      const day = dayIn.value || today10();
+      const gross = ids.reduce((t, k) => t + (Number((picked[k].data || {}).income) || 0), 0);
+      const fee = ids.reduce((t, k) => t + (Number(picked[k].file.fee) || 0), 0);
+      if (!window.confirm('要把這 ' + ids.length + ' 筆刷卡收入掛上「' + batch + '」嗎？' + nlText + nlText +
+        '・刷卡合計 ' + nt(gross) + ' 元' + nlText +
+        '・手續費 ' + nt(fee) + ' 元（會補寫一列 5900 銀行手續費，付款方式銀行，日期 ' + day + '）' + nlText +
+        '・銀行那天應該入帳 ' + nt(gross - fee) + ' 元' + nlText + nlText +
+        '對錯了可以在下面「已經對過的批次」整批還原。')) return;
+      go.disabled = true;
+      go.replaceChildren(el('span', '', '處理中…'));
+      const saved = await db('save-many', {
+        object: 'journal', who: '藍新撥款',
+        rows: ids.map((k) => ({ id: picked[k].hit.id, data: { batch: batch } })),
+      });
+      if (!saved.ok) {
+        msg.className = 'err';
+        msg.textContent = '沒有成功：' + (saved.message || saved.error);
+        go.disabled = false;
+        count();
+        return;
+      }
+      let feeNote = '';
+      if (fee > 0) {
+        const wrote = await db('save', { object: 'journal', id: '', data: {
+          date: day, source: '藍新撥款', no: batch,
+          summary: '藍新金流手續費（' + ids.length + ' 筆刷卡）',
+          code: '5900', code_name: '銀行手續費',
+          income: '', expense: fee,
+          target: '藍新金流', task: '',
+          method: '銀行', batch: batch,
+          voucher: '', note: '藍新手續費 ' + batch,
+        } });
+        feeNote = wrote.ok ? '，手續費 ' + nt(fee) + ' 元也記進去了' : '，但手續費那一列沒寫成功：' + (wrote.message || wrote.error);
+      }
+      dropRowsCache('journal');
+      msg.className = 'hint';
+      msg.textContent = '完成：' + (saved.done || ids.length) + ' 筆掛上 ' + batch + feeNote +
+        '。到「對帳」那一頁選 ' + day.slice(0, 7) + '，銀行那筆 ' + nt(gross - fee) + ' 元應該就對上了。' +
+        ((saved.problems || []).length ? '（有 ' + saved.problems.length + ' 筆沒改到：' + saved.problems.slice(0, 3).join('；') + '）' : '');
+      go.replaceChildren(icon('check'), el('span', '', '已經掛好了'));
+      paintDone();
+    });
+  };
+
+  drop.addEventListener('click', () => picker.click());
+  picker.addEventListener('change', () => { if (picker.files[0]) read(picker.files[0]); });
+  ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.style.borderColor = 'var(--accent)'; }));
+  ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.style.borderColor = 'var(--line)'; }));
+  drop.addEventListener('drop', (ev) => { const f = ev.dataTransfer.files[0]; if (f) read(f); });
+  paintDone();
 }
 
 

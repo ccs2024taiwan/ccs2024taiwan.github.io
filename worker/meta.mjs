@@ -894,6 +894,7 @@ export const menus = [
   { id: 'fin_recon', area: 'admin', parent_id: 'g_money', label: '對帳', icon: 'check', kind: 'page', target: 'recon', sort: 47, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_recon_report', area: 'admin', parent_id: 'g_money', label: '對帳報告', icon: 'doc', kind: 'page', target: 'recon_report', sort: 48, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_receipts', area: 'admin', parent_id: 'g_money', label: '收據紀錄', icon: 'receipt', kind: 'page', target: 'receipts', sort: 49, roles: ['staff', 'admin'] },
+  { id: 'fin_neweb', area: 'admin', parent_id: 'g_money', label: '藍新撥款', icon: 'coin', kind: 'page', target: 'newebpay', sort: 50, roles: ['staff', 'admin'] },
   { id: 'fin_bank_import', area: 'admin', parent_id: 'g_money', label: '匯入對帳單', icon: 'doc', kind: 'page', target: 'bankimport', sort: 51, roles: ['staff', 'admin'] },
   { id: 'fin_bank', area: 'admin', parent_id: 'g_money', label: '銀行明細', icon: 'book', kind: 'object', target: 'bank', sort: 52, roles: ['staff', 'admin', 'board'] },
   { id: 'fin_pl', area: 'admin', parent_id: 'g_money', label: '年度結餘表', icon: 'book', kind: 'page', target: 'yearly', sort: 48, roles: ['staff', 'admin', 'board'] },
