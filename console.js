@@ -3224,7 +3224,11 @@ async function viewVolPoints() {
   const printBtn = el('button', 'btn quiet');
   printBtn.type = 'button';
   printBtn.append(icon('doc'), el('span', '', '列印'));
-  bar.append(printBtn);
+  const backBtn = el('button', 'btn quiet');
+  backBtn.type = 'button';
+  backBtn.append(icon('cal'), el('span', '', '從會議紀錄補算出席'));
+  backBtn.addEventListener('click', () => meetingBackfillDrawer(year, () => { dropRowsCache('participation'); viewVolPoints(); }));
+  bar.append(printBtn, backBtn);
   sheet.append(bar);
   const out = el('div');
   sheet.append(out);
@@ -5973,6 +5977,120 @@ async function meetingAttendDrawer(row) {
   bar.append(go, byDoc, all, none, close);
   d.body.append(bar, msg);
 }
+
+// 過往的志工例會一次補算：讀那份一個月一個分頁的會議紀錄，缺的會議先補建，再照一般結算流程跑。
+// 照慣例：先預覽 → 逐月勾選 → 套用（同一個月重跑只會更新原本那幾列，不會重複算）。
+async function meetingBackfillDrawer(year, after) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '從會議紀錄補算出席'));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const info = el('p', 'hint', '讀會議紀錄中…（分頁多的話要等十幾秒）');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const ask = async (extra) => appsScript(Object.assign({
+    action: 'adminTool', token: sessionStorageToken(), tool: 'meeting_backfill', year: year,
+  }, extra || {}));
+
+  let got = await ask();
+  if (!got || !got.ok) { info.className = 'err'; info.textContent = '讀不到：' + ((got && (got.message || got.error)) || '未知原因'); return; }
+
+  const paint = () => {
+    d.body.replaceChildren();
+    d.body.append(el('p', '', got.text || ''));
+    d.body.append(hint('志工例會的紀錄是一份文件、一個月一個分頁。勾起來的月份才會寫，沒勾的不動；' +
+      '資料庫裡還沒有的那幾場會議會自動補建（狀態「已召開」）。同一個月重跑只會更新原本那幾列，不會重複算。'));
+    if (got.link) {
+      const a0 = el('a', '', '開會議紀錄文件');
+      a0.href = got.link;
+      a0.target = '_blank';
+      a0.style.cssText = 'font-size:12.5px';
+      d.body.append(a0);
+    }
+
+    const picked = {};
+    const boxes = [];
+    (got.months || []).forEach((m) => {
+      const row = el('label');
+      row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line-soft)';
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.style.cssText = 'width:15px;height:15px;margin-top:3px;accent-color:var(--accent);cursor:pointer';
+      const okRow = m.ok && m.matched.length > 0;
+      cb.disabled = !okRow;
+      cb.checked = okRow;
+      if (cb.checked) picked[m.key] = m;
+      cb.addEventListener('change', () => { if (cb.checked) picked[m.key] = m; else delete picked[m.key]; count(); });
+      boxes.push(cb);
+      const txt = m.month + ' 月　' + m.date + '　' + (m.meetingId ? m.meetingName : m.meetingName + '（會自動補建）') +
+        (m.ok ? '　出席 ' + m.matched.length + ' 位：' + m.matched.join('、') : '　⚠ ' + m.why) +
+        (m.done ? '　（已經有 ' + m.done + ' 筆紀錄，會更新）' : '') +
+        ((m.unknown || []).length ? '　對不到：' + m.unknown.join('、') : '') +
+        ((m.guessed || []).length ? '　寫法不同：' + m.guessed.join('、') : '');
+      const span = el('span', '', txt);
+      if (!m.ok) span.style.color = 'var(--alert)';
+      row.append(cb, span);
+      d.body.append(row);
+    });
+
+    const msg = el('p', 'hint');
+    const go = el('button', 'btn pri');
+    go.type = 'button';
+    const count = () => {
+      const keys = Object.keys(picked);
+      go.disabled = !keys.length;
+      const people = keys.reduce((t, k) => t + picked[k].matched.length, 0);
+      go.replaceChildren(icon('check'), el('span', '', keys.length ? '補算這 ' + keys.length + ' 個月（' + people + ' 人次）' : '先勾要補算哪幾個月'));
+    };
+    count();
+    go.addEventListener('click', async () => {
+      const keys = Object.keys(picked).sort((a, b) => Number(a) - Number(b));
+      if (!keys.length) return;
+      if (!window.confirm('要補算這 ' + keys.length + ' 個月的出席嗎？' + nlText + nlText +
+        keys.map((k) => '・' + picked[k].month + ' 月　' + picked[k].date + '　' + picked[k].matched.length + ' 位').join(nlText) + nlText + nlText +
+        '會自動補建缺的會議，並寫進參與紀錄（出席積分照每一場的「出席積分」欄，留白＝1 分）。' + nlText +
+        '寫錯的話，可以到那一場按「結算出席」重新勾選。')) return;
+      go.disabled = true;
+      go.replaceChildren(el('span', '', '補算中…（請不要關掉）'));
+      const done = await ask({ apply: true, picks: keys });
+      if (!done || !done.ok) {
+        msg.className = 'err';
+        msg.textContent = '沒有成功：' + ((done && (done.message || done.error)) || '未知原因');
+        go.disabled = false;
+        count();
+        return;
+      }
+      got = done;
+      dropRowsCache('participation');
+      dropRowsCache('meeting');
+      paint();
+      const list = (done.done || []).map((x) => '・' + x.month + ' 月　' + (x.created ? '（已補建會議）' : '') + x.text).join(nlText);
+      showResult('補算出席', done.text + nlText + nlText + list);
+      if (typeof after === 'function') after();
+    });
+    const close = el('button', 'btn quiet');
+    close.type = 'button';
+    close.textContent = '關閉';
+    close.addEventListener('click', () => d.hide());
+    const all = el('button', 'btn quiet');
+    all.type = 'button';
+    all.textContent = '全部勾起來';
+    all.addEventListener('click', () => { boxes.forEach((cb) => { if (!cb.disabled && !cb.checked) cb.click(); }); });
+    const none = el('button', 'btn quiet');
+    none.type = 'button';
+    none.textContent = '全部不勾';
+    none.addEventListener('click', () => { boxes.forEach((cb) => { if (cb.checked) cb.click(); }); });
+    const bar2 = el('div');
+    bar2.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+    bar2.append(go, all, none, close);
+    d.body.append(bar2, msg);
+  };
+  paint();
+}
+
 
 // 一位志工的積分明細，畫在指定的容器裡（志工抽屜與積分頁共用）
 async function paintVolPoints(box, who, info) {
