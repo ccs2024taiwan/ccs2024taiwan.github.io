@@ -1649,7 +1649,7 @@ if (claimBoard) {
       items.querySelectorAll('.claim-row').forEach((row) => { total += Math.round(Number(row.querySelector('[data-f="amount"]').value) || 0); });
       $('claimTotal').textContent = money(total);
     };
-    const addRow = (focus) => {
+    const addRow = (focus, data) => {
       const row = el('div', 'claim-row');
       const mk = (f, type, placeholder, label) => {
         const input = el('input');
@@ -1678,6 +1678,15 @@ if (claimBoard) {
       remove.addEventListener('click', () => { if (items.querySelectorAll('.claim-row').length > 1) row.remove(); recalc(); });
       row.append(mk('name', 'text', '品名／事由，例：A4 影印紙', '品名'), mk('amount', 'text', '金額', '金額'), mk('spent', 'date', '', '消費日期'), type, task, remove);
       items.append(row);
+      // 被退回的單按「修改後重送」時，把原本填的帶回來，不用重新 key 一次
+      if (data) {
+        const put = (f, v) => { const node = row.querySelector('[data-f="' + f + '"]'); if (node) node.value = v == null ? '' : String(v); };
+        put('name', data.name);
+        put('amount', data.amount ? Math.round(Number(data.amount) || 0) : '');
+        put('spent', data.spent);
+        put('receiptType', data.receiptType);
+        put('task', data.task);
+      }
       if (focus) row.querySelector('[data-f="name"]').focus(); // 按「＋ 新增一項」後游標直接到新列的品名
     };
     $('claimAddItem').addEventListener('click', () => addRow(true));
@@ -1687,9 +1696,67 @@ if (claimBoard) {
         li.textContent = `${c.id}｜${c.submitted}｜${c.items} 項｜${money(c.total)}${c.paidOn ? `｜${c.paidOn} 已付款` : ''}`;
         const tag = el('b', c.status === '已付款' ? 'ok' : '', c.status);
         li.append(tag);
+        // 被退回的：把原因寫出來，並且給一顆「修改後重送」（原本填的會帶進上面的表單）
+        if (c.reason) li.append(el('span', 'claim-reason', `　退回原因：${c.reason}`));
+        if (c.canRedo) {
+          const again = el('button', 'small-btn', '修改後重送');
+          again.type = 'button';
+          again.style.marginLeft = '8px';
+          again.addEventListener('click', () => startRedo(c.id, again));
+          li.append(again);
+        }
         return li;
       }));
       $('claimMineEmpty').hidden = list.length > 0;
+    };
+
+    // 正在修改哪一張被退回的單（null＝送新的）
+    let redo = null;
+    const paintRedo = () => {
+      const boxNode = $('claimRedoNote');
+      const title = $('claimFormTitle');
+      if (!redo) {
+        if (boxNode) { boxNode.hidden = true; boxNode.replaceChildren(); }
+        if (title) title.textContent = '新增請款單';
+        return;
+      }
+      if (title) title.textContent = `修改退回的請款單 ${redo.id}`;
+      if (!boxNode) return;
+      boxNode.replaceChildren();
+      boxNode.append(el('strong', '', `正在修改退回的 ${redo.id}`));
+      boxNode.append(el('p', '', `${redo.reason ? `退回原因：${redo.reason}。` : ''}下面已經帶好你原本填的內容，改好再按「送出請款」就好。送出後會是一張新的請款單號，原本那張會標記成「已修改後重送」。`));
+      const stop = el('button', 'small-btn', '不改了，清空表單');
+      stop.type = 'button';
+      stop.addEventListener('click', () => {
+        redo = null;
+        items.replaceChildren();
+        addRow();
+        $('claimNote').value = '';
+        recalc();
+        paintRedo();
+      });
+      boxNode.append(stop);
+    };
+
+    // 按「修改後重送」：把那張單原本填的撇回來填進表單
+    const startRedo = async (id, button) => {
+      const error = $('claimError');
+      error.hidden = true;
+      setBusy(button, true);
+      const r = await api({ action: 'claimRedoData', token: session.token, fields: { id: id } });
+      setBusy(button, false);
+      if (!r.ok) { error.textContent = errorMessage(r.error); error.hidden = false; return; }
+      redo = r;
+      items.replaceChildren();
+      (r.items || []).forEach((it) => addRow(false, it));
+      if (!items.children.length) addRow();
+      $('claimNote').value = r.note || '';
+      const pick = document.querySelector(`#claimForm [name="method"][value="${r.method}"]`);
+      if (pick) pick.checked = true;
+      $('claimSuccess').classList.remove('visible');
+      recalc();
+      paintRedo();
+      $('claimFormTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     const boot = async () => {
       $('claimGreeting').textContent = '載入中…';
@@ -1722,14 +1789,16 @@ if (claimBoard) {
       if (rows.some((it) => !it.name || !(Number(it.amount) > 0) || !it.spent)) return fail('missing_fields');
       const button = event.target.querySelector('[type="submit"]');
       setBusy(button, true);
-      const r = await api({ action: 'claimSubmit', token: session.token, fields: { items: rows, method: event.target.querySelector('[name="method"]:checked').value, note: $('claimNote').value } });
+      const r = await api({ action: 'claimSubmit', token: session.token, fields: { items: rows, method: event.target.querySelector('[name="method"]:checked').value, note: $('claimNote').value, redoOf: redo ? redo.id : '' } });
       setBusy(button, false);
       if (!r.ok) return fail(r.error);
       items.replaceChildren();
       addRow();
       $('claimNote').value = '';
       recalc();
-      $('claimSuccess').textContent = `已送出請款單 ${r.claimId}，共 ${money(r.total)}。秘書處逐項審核後會通知你；請記得把單據正本交給秘書長。`;
+      $('claimSuccess').textContent = (r.redoOf ? `已經把 ${r.redoOf} 修改後重新送出，新的單號是 ${r.claimId}，` : `已送出請款單 ${r.claimId}，`) + `共 ${money(r.total)}。秘書處逐項審核後會通知你；請記得把單據正本交給秘書長。`;
+      redo = null;
+      paintRedo();
       $('claimSuccess').classList.add('visible');
       boot();
     });

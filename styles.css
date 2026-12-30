@@ -4344,6 +4344,14 @@ a.service-tile {
   background: var(--teal-deep);
 }
 
+/* 請款退回的原因（claim.html 的「我的請款紀錄」） */
+.claim-reason {
+  flex: 1 1 100%;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
 @media (max-width: 640px) {
   .event-session {
     grid-template-columns: 1fr;
