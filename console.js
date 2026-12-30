@@ -5875,9 +5875,14 @@ async function meetingAttendDrawer(row) {
   }
   // 出席以會議紀錄文件的「參與人員」為準；抓不到才退回 LINE 回覆＋手動勾
   const fromDoc = got.doc || {};
+  let c0 = null;
   if (fromDoc.ok) {
     d.body.append(hint('已經照會議紀錄勾好了：文件分頁「' + fromDoc.tab + '」的「參與人員」寫了 ' + (fromDoc.names || []).length + ' 位，' +
       '對到名冊的 ' + (fromDoc.matched || []).length + ' 位（下面已經勾起來）。有出入就直接改勾選再結算。'));
+    if ((fromDoc.guessed || []).length) {
+      c0 = el('p', 'hint', '紀錄裡的寫法跟名冊不一樣，我當成同一位：' + fromDoc.guessed.join('、') + '（對錯人的話把勾取消就好）');
+      d.body.append(c0);
+    }
     if ((fromDoc.unknown || []).length) {
       d.body.append(el('p', 'err', '紀錄上這幾位對不到志工名冊，不會給分：' + fromDoc.unknown.join('、') +
         '（名字寫法跟名冊不一樣、或根本不是志工，例如來賓、會員）'));
