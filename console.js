@@ -3746,167 +3746,69 @@ function newebNoGuess(order) {
   return m ? m[1].toUpperCase() + '-' + m[2] : '';
 }
 
-// 明細的每一筆，對回日記帳裡的那一列。
-// 先用備註裡的「藍新 交易序號」對；對不到再用單號（書籍訂單早期只記「藍新」沒記序號、會費換算過的單號）。
+// 明細的每一筆，對回日記帳裡的那幾列。
+// 一筆刷卡常常在日記帳裡是好幾列：入會費＋常年會費、或會費＋買書（同一次刷卡、兩張單），
+// 所以要把同一個交易序號的列全部收起來加總，合計等於刷卡金額才算對上（2026-12-30 修）。
+// 先用備註裡的「藍新 交易序號」對；對不到再用單號（書籍訂單早期只記「藍新」沒記序號、
+// 會費的商店訂單編號換算過的單號）。
 function newebMatch(rows, journal) {
   const J = (journal || []).map((r) => ({ row: r, d: r.data || r }));
+  const serialOf = (x) => ((/藍新\s*([A-Za-z0-9_-]+)/.exec(String(x.d.note || '')) || [])[1] || '');
   const byTrade = {};
   const byNo = {};
-  const taken = {};
   J.forEach((x) => {
     if (!(Number(x.d.income) || 0)) return;
-    const m = /藍新\s*([A-Za-z0-9_-]+)/.exec(String(x.d.note || ''));
-    if (m) { byTrade[m[1]] = byTrade[m[1]] || x; taken[String(x.row.id || '')] = 1; }
-    const no = String(x.d.no || '').trim();
-    if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) byNo[no.toUpperCase()] = byNo[no.toUpperCase()] || x;
+    const sn = serialOf(x);
+    if (sn) (byTrade[sn] = byTrade[sn] || []).push(x);
+    const no = String(x.d.no || '').trim().toUpperCase();
+    if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) (byNo[no] = byNo[no] || []).push(x);
   });
-  // 對不到的時候：找「同金額、日期相差 10 天以內」的收入當候選，讓人確認是不是同一筆
-  // （早期的線上付款只記「藍新」沒記序號，或者是人工記的那幾筆）
-  const near = (a, b) => {
-    const x0 = new Date(String(a || '').slice(0, 10));
-    const y0 = new Date(String(b || '').slice(0, 10));
+  const near = (a0, b0) => {
+    const x0 = new Date(String(a0 || '').slice(0, 10));
+    const y0 = new Date(String(b0 || '').slice(0, 10));
     if (isNaN(x0) || isNaN(y0)) return 9999;
     return Math.abs((x0 - y0) / 86400000);
   };
-  const maybesFor = (f) => J.filter((x) => {
-    if (taken[String(x.row.id || '')]) return false;
-    if ((Number(x.d.income) || 0) !== f.amount) return false;
-    if (/藍新\s*[A-Za-z0-9_-]+/.test(String(x.d.note || ''))) return false; // 已經記了別的序號
-    return near(x.d.date, f.tradeDay || f.day) <= 10;
-  }).slice(0, 5);
   const findNo = (order) => {
     const o = String(order || '').trim().toUpperCase();
     if (!o) return null;
     return byNo[o] || byNo[o.replace(/R\d{6}$/, '')] || byNo[newebNoGuess(order).toUpperCase()] || null;
   };
   return (rows || []).map((x) => {
-    const hit = byTrade[x.trade] || findNo(x.order) || null;
-    const d = hit ? hit.d : null;
-    const batch = d ? String(d.batch || '').trim() : '';
-    const same = d ? (Number(d.income) || 0) === x.amount : false;
+    const byT = byTrade[x.trade] || null;
+    const hits = (byT || findNo(x.order) || []).slice();
+    const sum = hits.reduce((t, h) => t + (Number(h.d.income) || 0), 0);
+    const short = x.amount - sum;
+    const batch = (hits.filter((h) => String(h.d.batch || '').trim())[0] || { d: {} }).d.batch || '';
+    const inHit = {};
+    hits.forEach((h) => (inHit[String(h.row.id || '')] = 1));
+    // 還差多少就找多少：同金額（或更小的一部分）、日期相差 10 天以內、備註還沒記別的交易序號
+    const maybes = (x.refund || short <= 0) ? [] : J.filter((h) => {
+      if (inHit[String(h.row.id || '')]) return false;
+      const got = Number(h.d.income) || 0;
+      if (!got || got > short) return false;
+      const sn = serialOf(h);
+      if (sn && sn !== x.trade) return false;
+      return near(h.d.date, x.tradeDay || x.day) <= 10;
+    }).sort((p0, q0) => {
+      const pi = (Number(p0.d.income) || 0) === short ? 0 : 1;
+      const qi = (Number(q0.d.income) || 0) === short ? 0 : 1;
+      return pi - qi || near(p0.d.date, x.tradeDay || x.day) - near(q0.d.date, x.tradeDay || x.day);
+    }).slice(0, 6);
+    const same = hits.length > 0 && short === 0;
     return {
-      file: x, hit: hit, data: d, batch: batch, same: same,
-      maybes: (!d && !x.refund) ? maybesFor(x) : [],
-      how: !d ? '' : (byTrade[x.trade] ? '交易序號' : '訂單編號'),
+      file: x, hits: hits, sum: sum, short: short, batch: batch, same: same, maybes: maybes,
+      data: hits.length ? hits[0].d : null,
+      how: !hits.length ? '' : (byT ? '交易序號' : '訂單編號'),
       why: x.refund ? '這一筆是退款，要人工處理' :
-        !d ? '日記帳裡找不到這筆刷卡收入' : batch ? '已經掛過批號 ' + batch : !same ? '金額跟日記帳不一樣' : '',
+        !hits.length ? '日記帳裡找不到這筆刷卡收入' :
+        batch ? '已經掛過批號 ' + batch :
+        short > 0 ? '日記帳只對到 ' + sum + ' 元，還差 ' + short + ' 元（同一次刷卡可能分成兩張單記）' :
+        short < 0 ? '日記帳對到的金額（' + sum + '）比刷卡金額多' : '',
     };
   });
 }
 
-async function viewBankImport() {
-  $('crumb').textContent = '財務 › 匯入對帳單';
-  const main = $('main');
-  main.replaceChildren();
-  const head = el('div', 'head');
-  const box = el('div');
-  const info = el('p', '', '把網銀下載的對帳單丟進來');
-  box.append(el('h1', 'page', '匯入對帳單'), info);
-  head.append(box, el('span', 'sp'));
-  main.append(head);
-  const sheet = el('div', 'sheet');
-  sheet.style.borderRadius = 'var(--r)';
-  main.append(sheet);
-  sheet.append(hint('第一銀行網銀下載的檔案（.csv／.xls／.xlsx）都可以。系統會自己找「交易日期」那一列當標題，同一份檔案匯第二次不會重複——每一列都比對日期、摘要、支出、存入、餘額。'));
-
-  // 丟檔案的地方
-  const drop = el('div');
-  drop.style.cssText = 'border:1.5px dashed var(--line);border-radius:12px;padding:28px 18px;text-align:center;margin:4px 0 16px;cursor:pointer;background:var(--sub)';
-  const dropText = el('p', '', '把檔案拖進來，或點一下選檔案');
-  dropText.style.cssText = 'margin:0;color:var(--muted);font-size:13px';
-  drop.append(dropText);
-  const picker = el('input');
-  picker.type = 'file';
-  picker.accept = '.csv,.xls,.xlsx,text/csv';
-  picker.style.display = 'none';
-  sheet.append(drop, picker);
-  const out = el('div');
-  sheet.append(out);
-
-  const read = async (file) => {
-    out.replaceChildren(el('p', 'hint', '讀取中…'));
-    let grid = null;
-    try {
-      if (/\.csv$/i.test(file.name)) {
-        grid = parseCsv(await file.text());
-      } else {
-        const XLSX = await loadSheetJs();
-        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-        const first = wb.Sheets[wb.SheetNames[0]];
-        grid = XLSX.utils.sheet_to_json(first, { header: 1, raw: false, defval: '' });
-      }
-    } catch (err) {
-      out.replaceChildren(el('p', 'err', '讀不了這個檔案：' + (err.message || err)));
-      return;
-    }
-    const got = bankRowsFrom(grid);
-    if (got.error) { out.replaceChildren(el('p', 'err', got.error)); return; }
-    if (!got.rows.length) { out.replaceChildren(el('p', 'err', '這個檔案裡沒有看得懂的交易列。')); return; }
-    preview(file.name, got);
-  };
-
-  const preview = (name, got) => {
-    out.replaceChildren();
-    const rows = got.rows;
-    const first = rows[0], last = rows[rows.length - 1];
-    out.append(el('p', '', name + '：讀到 ' + rows.length + ' 筆，' + first.date + ' ～ ' + last.date));
-    out.append(finTable([
-      { label: '交易日期', get: (x) => x.date },
-      { label: '摘要', get: (x) => x.memo || x.kind },
-      { label: '支出', right: 1, get: (x) => (x.out ? nt(x.out) : '') },
-      { label: '存入', right: 1, get: (x) => (x.in ? nt(x.in) : '') },
-      { label: '餘額', right: 1, get: (x) => (x.balance ? nt(x.balance) : '') },
-    ], rows.slice(0, 12)));
-    if (rows.length > 12) out.append(el('p', 'hint', '…還有 ' + (rows.length - 12) + ' 筆'));
-    if (got.bad.length) out.append(el('p', 'hint', '有 ' + got.bad.length + ' 列看不懂日期，會跳過（通常是表頭或小計）。'));
-
-    const bar = el('div');
-    bar.style.cssText = 'display:flex;gap:8px;margin:16px 0 0';
-    const go = el('button', 'btn pri');
-    go.type = 'button';
-    go.append(icon('check'), el('span', '', '匯入這 ' + rows.length + ' 筆'));
-    const cancel = el('button', 'btn quiet');
-    cancel.type = 'button';
-    cancel.textContent = '取消';
-    cancel.addEventListener('click', () => out.replaceChildren());
-    bar.append(go, cancel);
-    const msg = el('p', 'hint');
-    out.append(bar, msg);
-
-    go.addEventListener('click', async () => {
-      go.disabled = true;
-      msg.textContent = '匯入中…';
-      let created = 0;
-      let merged = 0;
-      for (let i = 0; i < rows.length; i += 200) {
-        const r = await db('bulk', { object: 'bank', rows: rows.slice(i, i + 200), dedupe: ['fp'], who: '上傳對帳單' });
-        dropRowsCache('bank');
-        if (!r.ok) {
-          msg.className = 'err';
-          msg.textContent = '沒有成功：' + (r.message || r.error);
-          go.disabled = false;
-          return;
-        }
-        created += r.created || 0;
-        merged += r.merged || 0;
-      }
-      msg.className = 'hint';
-      msg.textContent = '完成：新增 ' + created + ' 筆' + (merged ? '、已經有了 ' + merged + ' 筆（跳過）' : '') + '。可以到「對帳」看這個月對得平不平。';
-    });
-  };
-
-  drop.addEventListener('click', () => picker.click());
-  picker.addEventListener('change', () => { if (picker.files[0]) read(picker.files[0]); });
-  ['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.style.borderColor = 'var(--accent)'; }));
-  ['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.style.borderColor = 'var(--line)'; }));
-  drop.addEventListener('drop', (ev) => { const f = ev.dataTransfer.files[0]; if (f) read(f); });
-}
-
-
-// 藍新撥款對帳：把藍新後台下載的撥款明細丟進來，對出這批包含哪些交易序號，
-// 把日記帳裡那幾筆刷卡收入掛上同一個撥款批號，再補寫一筆手續費支出（5900 銀行手續費）。
-// 之後「對帳」那一頁就會拿「刷卡合計減手續費」的淨額去對銀行明細上那一筆入帳。
-// 一次會改很多列，所以一律：先預覽 → 逐筆勾選 → 可以整批還原。
 async function viewNewebPayout() {
   $('crumb').textContent = '財務 › 藍新撥款';
   const main = $('main');
@@ -4091,7 +3993,7 @@ async function viewNewebPayout() {
       const ids = Object.keys(picked);
       go.disabled = !ids.length;
       go.replaceChildren(icon('check'), el('span', '', ids.length
-        ? '掛上批號並補寫手續費（' + ids.length + ' 筆　' + nt(ids.reduce((t, k) => t + (Number((picked[k].data || {}).income) || 0), 0)) + ' 元）'
+        ? '掛上批號並補寫手續費（' + ids.length + ' 筆　' + nt(ids.reduce((t, k) => t + (Number(picked[k].sum) || 0), 0)) + ' 元）'
         : '先勾要掛批號的那幾筆'));
     };
     const boxes = [];
@@ -4102,16 +4004,17 @@ async function viewNewebPayout() {
       cb.type = 'checkbox';
       cb.style.cssText = 'width:15px;height:15px;margin-top:3px;accent-color:var(--accent);cursor:pointer';
       const key = String(i);
-      const okRow = !!x.data && !x.batch && x.same && !x.file.refund;
+      const okRow = x.same && !x.batch && !x.file.refund;
       cb.disabled = !okRow;
       cb.checked = okRow && x.how === '交易序號' && !many;   // 跨月的檔不先勾，請她挑月份
       cb.dataset.month = String(x.file.tradeDay || x.file.day || '').slice(0, 7);
       if (cb.checked) picked[key] = x;
       cb.addEventListener('change', () => { if (cb.checked) picked[key] = x; else delete picked[key]; count(); });
       boxes.push(cb);
+      const hitText = (x.hits || []).map((h) => String(h.d.date || '').slice(0, 10) + ' ' + String(h.d.summary || '') + ' ' + nt(h.d.income) + ' 元').join('＋');
       const txt = (x.file.tradeDay ? x.file.tradeDay + '　' : '') + x.file.trade + '　' + nt(x.file.amount) + ' 元' + (x.file.fee ? '（手續費 ' + nt(x.file.fee) + '）' : '') +
         (x.file.order ? '　' + x.file.order : '') +
-        (x.data ? '　→　' + String(x.data.date || '').slice(0, 10) + ' ' + String(x.data.summary || '') + ' ' + nt(x.data.income) + ' 元（照' + x.how + '對到）' : '') +
+        (x.hits && x.hits.length ? '　→　' + hitText + (x.hits.length > 1 ? '＝' + nt(x.sum) + ' 元' : '') + '（照' + x.how + '對到' + (x.hits.length > 1 ? ' ' + x.hits.length + ' 列' : '') + '）' : '') +
         (x.why ? '　⚠ ' + x.why : '');
       const span = el('span', '', txt);
       if (x.why) span.style.color = 'var(--alert)';
@@ -4123,7 +4026,7 @@ async function viewNewebPayout() {
       if ((x.maybes || []).length) {
         const fix = el('div');
         fix.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;padding:0 0 8px 23px;color:var(--muted)';
-        fix.append(el('span', '', '日記帳裡有同金額的：'));
+        fix.append(el('span', '', (x.hits.length ? '還差 ' + nt(x.short) + ' 元，日記帳裡可能是這一筆：' : '日記帳裡有同金額的：')));
         const pick0 = el('select');
         pick0.style.cssText = 'font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:420px';
         x.maybes.forEach((m, k) => {
@@ -4135,7 +4038,7 @@ async function viewNewebPayout() {
         const use = el('button', 'btn quiet');
         use.type = 'button';
         use.style.cssText = 'padding:2px 9px;font-size:12px';
-        use.append(icon('check'), el('span', '', '就是這一筆'));
+        use.append(icon('check'), el('span', '', x.hits.length ? '這一筆也是' : '就是這一筆'));
         use.addEventListener('click', async () => {
           const m = x.maybes[Number(pick0.value) || 0];
           if (!m) return;
@@ -4202,19 +4105,19 @@ async function viewNewebPayout() {
       if (!ids.length) return;
       const batch = batchOf();
       const day = dayIn.value || today10();
-      const gross = ids.reduce((t, k) => t + (Number((picked[k].data || {}).income) || 0), 0);
+      const gross = ids.reduce((t, k) => t + (Number(picked[k].sum) || 0), 0);
+      const lines = ids.reduce((t, k) => t + (picked[k].hits || []).length, 0);
       const fee = ids.reduce((t, k) => t + (Number(picked[k].file.fee) || 0), 0);
       if (!window.confirm('要把這 ' + ids.length + ' 筆刷卡收入掛上「' + batch + '」嗎？' + nlText + nlText +
-        '・刷卡合計 ' + nt(gross) + ' 元' + nlText +
+        '・刷卡合計 ' + nt(gross) + ' 元（日記帳 ' + lines + ' 列）' + nlText +
         '・手續費 ' + nt(fee) + ' 元（會補寫一列 5900 銀行手續費，付款方式銀行，日期 ' + day + '）' + nlText +
         '・銀行那天應該入帳 ' + nt(gross - fee) + ' 元' + nlText + nlText +
         '對錯了可以在下面「已經對過的批次」整批還原。')) return;
       go.disabled = true;
       go.replaceChildren(el('span', '', '處理中…'));
-      const saved = await db('save-many', {
-        object: 'journal', who: '藍新撥款',
-        rows: ids.map((k) => ({ id: picked[k].hit.id, data: { batch: batch } })),
-      });
+      const touch = [];
+      ids.forEach((k) => (picked[k].hits || []).forEach((h) => touch.push({ id: h.row.id, data: { batch: batch } })));
+      const saved = await db('save-many', { object: 'journal', who: '藍新撥款', rows: touch });
       if (!saved.ok) {
         msg.className = 'err';
         msg.textContent = '沒有成功：' + (saved.message || saved.error);
@@ -4237,7 +4140,7 @@ async function viewNewebPayout() {
       }
       dropRowsCache('journal');
       msg.className = 'hint';
-      msg.textContent = '完成：' + (saved.done || ids.length) + ' 筆掛上 ' + batch + feeNote +
+      msg.textContent = '完成：' + ids.length + ' 筆刷卡（日記帳 ' + (saved.done || touch.length) + ' 列）掛上 ' + batch + feeNote +
         '。到「對帳」那一頁選 ' + day.slice(0, 7) + '，銀行那筆 ' + nt(gross - fee) + ' 元應該就對上了。' +
         ((saved.problems || []).length ? '（有 ' + saved.problems.length + ' 筆沒改到：' + saved.problems.slice(0, 3).join('；') + '）' : '');
       go.replaceChildren(icon('check'), el('span', '', '已經掛好了'));
