@@ -2817,7 +2817,7 @@ async function viewStatement() {
 //   單次參與：積分＝任務的「積分」欄 × 角色加權（參與紀錄自己填了積分就以它為準）
 //   常態參與：類型「常態」，填起算日與每月積分，系統照月份累計到今天（或結束日）
 //   年度：照民國年度算，跨年重算（1/1～12/31）
-const POINTS_WEIGHTS = { '召集人': 1.5, '副召集人': 1.3, '組長': 1.3, '組員': 1, '臨時支援': 0.8 };
+const POINTS_WEIGHTS = { '召集人': 1.5, '副召集人': 1.3, '組長': 1.3, '組員': 1, '現場支援': 0.8 };
 
 function pointsConf() {
   const obj = (META.objects || []).find((o) => o.id === 'participation');
