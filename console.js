@@ -5671,6 +5671,8 @@ async function taskVolunteersDrawer(row) {
   const mine = parts.filter((r) => String((r.data || {}).task || '').trim() === name);
   const base = taskPoints(task);
   info.className = 'hint';
+  d.body.append(hint('同一位可以重複加：常態任務一個人常常出動好幾次，每一次就是一筆、各自給分。' +
+    '改好日期再勾一次就好；同一天重複加會先提醒您。'));
   info.textContent = '任務積分 ' + (base || '（還沒填）') + '　角色加權：' +
     Object.keys(conf.weights).map((k) => k + ' ' + conf.weights[k] + ' 倍').join('、');
 
@@ -5779,11 +5781,21 @@ async function taskVolunteersDrawer(row) {
       const cb = el('input');
       cb.type = 'checkbox';
       cb.style.cssText = 'width:15px;height:15px;accent-color:var(--accent);cursor:pointer';
-      const already = mine.some((m) => String((m.data || {}).who || '').trim() === nick);
-      cb.disabled = already;
+      // 同一位可以重複加：常態任務一個人會出動很多次，每一次都算一筆、各自給分。
+      // 只有「同一天又加一次」才提醒，因為那多半是手滑（2026-12-30 秘書長要求）
+      const mineRows = mine.filter((m) => String((m.data || {}).who || '').trim() === nick);
+      const days = mineRows.map((m) => String((m.data || {}).date || '').slice(0, 10)).filter(Boolean).sort();
+      cb.dataset.who = nick;
+      cb.dataset.days = days.join(',');
       cb.addEventListener('change', () => { if (cb.checked) picked[nick] = v; else delete picked[nick]; count(); });
       boxes.push(cb);
-      lab.append(cb, el('span', '', nick + (v.role ? '（' + v.role + '）' : '') + (already ? '　已加過' : '')));
+      lab.append(cb, el('span', '', nick + (v.role ? '（' + v.role + '）' : '')));
+      if (mineRows.length) {
+        // 「已加過」的提醒留著（秘書長要），但不再鎖住，還是可以再加一次
+        const warn = el('small', '', '已加 ' + mineRows.length + ' 次' + (days.length ? '（' + days.map((x) => x.slice(5)).join('、') + '）' : ''));
+        warn.style.cssText = 'color:var(--alert);white-space:nowrap';
+        lab.append(warn);
+      }
       wrap.append(lab);
     });
     d.body.append(wrap);
@@ -5805,8 +5817,13 @@ async function taskVolunteersDrawer(row) {
     const ids = Object.keys(picked);
     if (!ids.length) return;
     const regular = kind.value === '常態';
+    // 同一天同一個人已經有一筆的話，這次會變成兩筆 —— 先講清楚
+    const sameDay = ids.filter((who) => (boxes.filter((b) => b.dataset.who === who)[0] || { dataset: {} }).dataset.days &&
+      String((boxes.filter((b) => b.dataset.who === who)[0] || { dataset: {} }).dataset.days).split(',').indexOf(day.value) !== -1);
     if (!window.confirm('要把這 ' + ids.length + ' 位加進「' + name + '」嗎？' + nlText + nlText +
-      ids.join('、') + nlText + nlText +
+      ids.join('、') + nlText +
+      (sameDay.length ? nlText + '⚠ ' + sameDay.join('、') + ' 在 ' + day.value + ' 已經有一筆了，這樣會變成兩筆（積分也算兩次）。' + nlText : '') +
+      nlText +
       '角色：' + role.value + '　' + (regular
         ? '常態，' + day.value + ' 起每月 ' + (Number(monthly.value) || conf.monthlyDefault) + ' 分' + (until.value ? '，到 ' + until.value : '（持續中）')
         : '單次，' + day.value + '，每人 ' + half(base * (conf.weights[role.value] == null ? 1 : conf.weights[role.value])) + ' 分'))) return;
@@ -5836,7 +5853,7 @@ async function taskVolunteersDrawer(row) {
     mine.length = 0;
     (again || []).filter((r) => String((r.data || {}).task || '').trim() === name).forEach((r) => mine.push(r));
     paintMine();
-    boxes.forEach((cb) => { if (cb.checked) { cb.checked = false; cb.disabled = true; } });
+    boxes.forEach((cb) => { cb.checked = false; });
     Object.keys(picked).forEach((k) => delete picked[k]);
     count();
   });
