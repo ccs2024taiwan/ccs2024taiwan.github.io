@@ -426,6 +426,7 @@ function go(key) {
   if (key === 'cash') return viewCash();
   if (key === 'bankimport') return viewBankImport();
   if (key === 'newebpay') return viewNewebPayout();
+  if (key === 'volpoints') return viewVolPoints();
   if (key === 'stock') return viewStock();
   if (key === 'pay_in') return viewLedgerEntry('in');
   if (key === 'pay_out') return viewLedgerEntry('out');
@@ -2802,6 +2803,100 @@ async function viewStatement() {
 }
 
 
+// ── 志工積分 ──────────────────────────────────────────
+// 規則（2026-12-30 秘書長定）：
+//   單次參與：積分＝任務的「積分」欄 × 角色加權（參與紀錄自己填了積分就以它為準）
+//   常態參與：類型「常態」，填起算日與每月積分，系統照月份累計到今天（或結束日）
+//   年度：照民國年度算，跨年重算（1/1～12/31）
+const POINTS_WEIGHTS = { '召集人': 1.5, '副召集人': 1.3, '組長': 1.3, '組員': 1, '臨時支援': 0.8 };
+
+function pointsConf() {
+  const obj = (META.objects || []).find((o) => o.id === 'participation');
+  const conf = (obj && obj.extras && obj.extras.points) || {};
+  return {
+    weights: conf.weights || POINTS_WEIGHTS,
+    roles: conf.roles || Object.keys(conf.weights || POINTS_WEIGHTS),
+    monthlyDefault: Number(conf.monthlyDefault) || 2,
+  };
+}
+
+const rocYear = (y) => Number(y) - 1911;
+const yearOfRoc = (roc) => Number(roc) + 1911;
+const half = (n) => Math.round((Number(n) || 0) * 2) / 2;   // 積分留到 0.5
+
+// 任務的積分欄可能寫成「5」「5 分」「5分（含交通）」，只取數字
+function taskPoints(task) {
+  const m = /-?\d+(\.\d+)?/.exec(String((task && (task.points != null ? task.points : task)) || ''));
+  return m ? Number(m[0]) : 0;
+}
+
+// 常態參與在某一年度裡算幾個月（含頭含尾；還沒結束就算到今天）
+function monthsInYear(from, until, year, today) {
+  const now = today || new Date();
+  const mOf = (v) => {
+    const t = String(v || '').slice(0, 10);
+    const m = /^(\d{4})-(\d{1,2})/.exec(t);
+    return m ? Number(m[1]) * 12 + (Number(m[2]) - 1) : null;
+  };
+  const start = mOf(from);
+  if (start == null) return 0;
+  const yFrom = year * 12;
+  const yTo = year * 12 + 11;
+  const end = mOf(until) != null ? mOf(until) : (now.getFullYear() * 12 + now.getMonth());
+  const a = Math.max(start, yFrom);
+  const b = Math.min(end, yTo);
+  return b < a ? 0 : (b - a + 1);
+}
+
+// 一筆參與紀錄在某年度拿幾分
+function pointsOfRow(d, tasksByName, conf, year, today) {
+  const cf = conf || pointsConf();
+  const role = String(d.role || '').trim();
+  const weight = cf.weights[role] == null ? 1 : Number(cf.weights[role]);
+  if (String(d.kind || '').trim() === '常態') {
+    const months = monthsInYear(d.date, d.until, year, today);
+    const per = Number(d.monthly) || cf.monthlyDefault;
+    return { points: half(months * per * (role ? weight : 1)), months: months, kind: '常態' };
+  }
+  const year0 = Number(String(d.date || '').slice(0, 4));
+  if (year0 !== year) return { points: 0, months: 0, kind: '單次' };
+  const typed = Number(d.points);
+  if (typed > 0) return { points: half(typed), months: 0, kind: '單次' };
+  const base = taskPoints(tasksByName[String(d.task || '').trim()] || null);
+  return { points: half(base * weight), months: 0, kind: '單次' };
+}
+
+// 整張積分表：每位志工一列
+function pointsTable(parts, tasks, volunteers, year, today) {
+  const conf = pointsConf();
+  const tasksByName = {};
+  (tasks || []).forEach((r) => { const d = r.data || r; const n = String(d.name || '').trim(); if (n) tasksByName[n] = d; });
+  const byWho = {};
+  (parts || []).forEach((r) => {
+    const d = r.data || r;
+    const who = String(d.who || '').trim();
+    if (!who) return;
+    const got = pointsOfRow(d, tasksByName, conf, year, today);
+    if (!got.points && got.kind === '單次' && Number(String(d.date || '').slice(0, 4)) !== year) return;
+    const g = byWho[who] = byWho[who] || { who: who, once: 0, regular: 0, total: 0, rows: [] };
+    if (got.kind === '常態') g.regular += got.points; else g.once += got.points;
+    g.total = half(g.once + g.regular);
+    g.rows.push({ data: d, row: r.data ? r : null, points: got.points, months: got.months, kind: got.kind });
+  });
+  const info = {};
+  (volunteers || []).forEach((r) => {
+    const d = r.data || r;
+    const key = String(d.nickname || '').trim();
+    if (key) info[key] = d;
+  });
+  return Object.keys(byWho).map((who) => {
+    const g = byWho[who];
+    const v = info[who] || {};
+    return Object.assign(g, { team: String(v.team || ''), status: String(v.status || ''), name: String(v.name || ''), code: String(v.code || '') });
+  }).sort((a, b) => b.total - a.total || (a.who < b.who ? -1 : 1));
+}
+
+
 // ── 對帳 ────────────────────────────────────────────────
 // 銀行明細（網銀下載的）對日記帳。規則和試算表那張一樣：同方向、同金額、日期相差 3 天內；
 // 填了「銀行列號」就當作已指定；同一個「付款批號」的幾筆合併成一筆去對。
@@ -3056,6 +3151,172 @@ function bankToJournalDrawer(bankRow, accounts, after) {
   dr.drawer.classList.add('on');
   dr.body.scrollTop = 0;
 }
+
+// 志工積分表：一年一張，點開每一位看明細。
+// 單次參與＝任務積分×角色加權；常態參與＝每月積分×這個年度裡的月數（算到今天或結束日）。
+async function viewVolPoints() {
+  $('crumb').textContent = '志工積分';
+  const main = $('main');
+  main.replaceChildren();
+  const head = el('div', 'head');
+  const box = el('div');
+  const info = el('p', '', '讀取中…');
+  box.append(el('h1', 'page', '志工積分'), info);
+  head.append(box, el('span', 'sp'));
+  main.append(head);
+  const sheet = el('div', 'sheet');
+  sheet.style.borderRadius = 'var(--r)';
+  main.append(sheet);
+
+  const conf = pointsConf();
+  sheet.append(hint('積分＝任務的「積分」欄 × 角色加權（' + Object.keys(conf.weights).map((k) => k + ' ' + conf.weights[k] + ' 倍').join('、') +
+    '）。參與紀錄自己填了積分就以那個為準。常態性參與（每週固定來幫忙那種）不用每次登記：在任務頁按「加參與志工」選「常態」、填從哪一天開始與每月幾分，系統會照月份累計到今天。'));
+  sheet.append(hint('要加人：到「任務」那一頁，該任務那一列按「加參與志工」，一次可以勾好幾位。要改某一位的角色或分數，點下面的筆數展開，再點那一筆就可以改。'));
+
+  const pull = async (object) => {
+    const first = await db('list', { object: object, limit: 1000 });
+    if (!first.ok) return null;
+    const rows = first.rows || [];
+    let cursor = first.nextCursor;
+    while (cursor && rows.length < 20000) {
+      const more = await db('list', { object: object, limit: 1000, cursor: cursor });
+      if (!more.ok || !(more.rows || []).length) break;
+      rows.push.apply(rows, more.rows);
+      cursor = more.nextCursor;
+    }
+    return rows;
+  };
+
+  const parts = await pull('participation');
+  if (!parts) { sheet.append(el('p', 'err', '讀不到參與紀錄')); return; }
+  const tasks = (await pull('task')) || [];
+  const vols = (await pull('volunteer')) || [];
+
+  // 年份清單：有紀錄的年份＋今年
+  const years = {};
+  years[new Date().getFullYear()] = 1;
+  parts.forEach((r) => {
+    const d = r.data || {};
+    const y = Number(String(d.date || '').slice(0, 4));
+    if (y) years[y] = 1;
+    if (String(d.kind || '') === '常態') { const now = new Date().getFullYear(); for (let k = y || now; k <= now; k++) years[k] = 1; }
+  });
+  const list = Object.keys(years).map(Number).sort((a, b) => b - a);
+  let year = list[0];
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px';
+  const lb = el('span', '', '年度：');
+  lb.style.cssText = 'font-size:12.5px;color:var(--muted)';
+  const pick = el('select');
+  pick.style.cssText = 'font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink)';
+  list.forEach((y) => { const o = el('option', '', rocYear(y) + ' 年度（' + y + '）'); o.value = String(y); pick.append(o); });
+  bar.append(lb, pick);
+  const printBtn = el('button', 'btn quiet');
+  printBtn.type = 'button';
+  printBtn.append(icon('doc'), el('span', '', '列印'));
+  bar.append(printBtn);
+  sheet.append(bar);
+  const out = el('div');
+  sheet.append(out);
+  printBtn.addEventListener('click', () => printArea(out, '全國公寓大廈管理委員聯誼會　' + rocYear(year) + ' 年度志工積分', '列印日期 ' + new Date().toLocaleDateString('zh-TW')));
+
+  const paint = () => {
+    const rows = pointsTable(parts, tasks, vols, year);
+    const live = rows.filter((x) => x.total > 0);
+    info.textContent = rocYear(year) + ' 年度　' + live.length + ' 位志工有積分　合計 ' + nt(half(live.reduce((t, x) => t + x.total, 0))) + ' 分';
+    out.replaceChildren();
+    if (!live.length) { out.append(el('p', 'hint', '這個年度還沒有參與紀錄。到「任務」那一頁按「加參與志工」就會出現在這裡。')); return; }
+
+    const tiles = el('div', 'tiles');
+    [['有積分的志工', live.length + ' 位'], ['單次任務積分', nt(half(live.reduce((t, x) => t + x.once, 0))) + ' 分'],
+      ['常態參與積分', nt(half(live.reduce((t, x) => t + x.regular, 0))) + ' 分'],
+      ['平均每人', nt(half(live.reduce((t, x) => t + x.total, 0) / live.length)) + ' 分']].forEach((pair) => {
+      const c = el('div', 'tile');
+      c.append(el('div', 'k', pair[0]), el('div', 'n', pair[1]));
+      tiles.append(c);
+    });
+    out.append(tiles);
+
+    const tw = el('div', 'tw');
+    const t = el('table');
+    const thead = el('thead');
+    const hr = el('tr');
+    ['', '志工', '組別', '單次', '常態', '合計', '筆數'].forEach((h, i) => {
+      const th = el('th', '', h);
+      if (i >= 3 && i <= 5) th.style.textAlign = 'right';
+      hr.append(th);
+    });
+    thead.append(hr);
+    const tb = el('tbody');
+    live.forEach((x, i) => {
+      const tr = el('tr');
+      tr.style.cursor = 'pointer';
+      tr.title = '點一下看明細';
+      [String(i + 1), x.who + (x.name && x.name !== x.who ? '（' + x.name + '）' : ''), x.team || '',
+        nt(x.once), nt(x.regular), nt(x.total), String(x.rows.length)].forEach((v, k) => {
+        const td = el('td', '', v);
+        if (k >= 3 && k <= 5) td.style.cssText = 'text-align:right;font-variant-numeric:tabular-nums';
+        if (k === 5) td.style.fontWeight = '600';
+        tr.append(td);
+      });
+      tr.addEventListener('click', () => volPointsDrawer(x, year));
+      tb.append(tr);
+    });
+    t.append(thead, tb);
+    makeResizable(t, 'volpoints');
+    tw.append(t);
+    out.append(tw);
+  };
+  pick.addEventListener('change', () => { year = Number(pick.value); paint(); });
+  paint();
+}
+
+// 一位志工這個年度的積分是怎麼來的
+function volPointsDrawer(x, year) {
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', x.who + '　' + rocYear(year) + ' 年度　' + x.total + ' 分'));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  d.body.append(hint('單次 ' + x.once + ' 分、常態 ' + x.regular + ' 分。點任何一列可以改角色、積分或日期。'));
+  const obj = (META.objects || []).find((o) => o.id === 'participation');
+  const tw = el('div', 'tw');
+  const t = el('table');
+  const thead = el('thead');
+  const hr = el('tr');
+  ['日期', '任務', '角色', '類型', '積分'].forEach((h, i) => { const th = el('th', '', h); if (i === 4) th.style.textAlign = 'right'; hr.append(th); });
+  thead.append(hr);
+  const tb = el('tbody');
+  x.rows.slice().sort((a, b) => (String(a.data.date || '') < String(b.data.date || '') ? 1 : -1)).forEach((r) => {
+    const tr = el('tr');
+    const kind = r.kind === '常態'
+      ? '常態　' + r.months + ' 個月 × ' + (Number(r.data.monthly) || pointsConf().monthlyDefault) + ' 分'
+      : '單次';
+    [String(r.data.date || '').slice(0, 10), String(r.data.task || ''), String(r.data.role || ''), kind, nt(r.points)].forEach((v, k) => {
+      const td = el('td', '', v);
+      if (k === 4) td.style.cssText = 'text-align:right;font-variant-numeric:tabular-nums';
+      tr.append(td);
+    });
+    if (obj && r.row && r.row.id) {
+      tr.style.cursor = 'pointer';
+      tr.addEventListener('click', () => openDrawer(obj, r.row));
+    }
+    tb.append(tr);
+  });
+  t.append(thead, tb);
+  tw.append(t);
+  d.body.append(tw);
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.style.marginTop = '16px';
+  close.addEventListener('click', () => d.hide());
+  d.body.append(close);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+}
+
 
 async function viewRecon() {
   $('crumb').textContent = '財務 › 對帳';
@@ -5363,7 +5624,210 @@ const ROW_ACTIONS = {
     // 手動建的單（面交、現場）沒走「確認收款」，書不會自動從庫存扣，這裡補綁
     { label: '從庫存扣這張單的書', icon: 'cube', drawerOnly: 1, run: (row) => orderStockDrawer(row) },
   ],
+  task: [
+    // 一次把參與這個任務的志工都勾起來，積分自動算
+    { label: '加參與志工', icon: 'user', run: (row) => taskVolunteersDrawer(row) },
+  ],
 };
+
+// 任務的參與志工：一次勾好幾位，積分照任務積分×角色加權自動算。
+// 常態性的（每週固定來幫忙）不用每次登記：選「常態」，填從哪一天開始、每月幾分就好。
+async function taskVolunteersDrawer(row) {
+  const task = row.data || {};
+  const name = String(task.name || '').trim();
+  const conf = pointsConf();
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '加參與志工　' + name));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const info = el('p', 'hint', '讀取志工名冊中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const pull = async (object, where) => {
+    const r = await db('list', Object.assign({ object: object, limit: 1000 }, where || {}));
+    return r.ok ? (r.rows || []) : null;
+  };
+  const vols = await pull('volunteer');
+  if (!vols) { info.className = 'err'; info.textContent = '讀不到志工名冊'; return; }
+  const parts = (await pull('participation')) || [];
+  const mine = parts.filter((r) => String((r.data || {}).task || '').trim() === name);
+  const base = taskPoints(task);
+  info.className = 'hint';
+  info.textContent = '任務積分 ' + (base || '（還沒填）') + '　角色加權：' +
+    Object.keys(conf.weights).map((k) => k + ' ' + conf.weights[k] + ' 倍').join('、');
+
+  // 已經加過的
+  const已 = el('div');
+  d.body.append(mineBox);
+  const paintMine = () => {
+    mineBox.replaceChildren();
+    const h = el('h3', '', '已經加過的參與者（' + mine.length + '）');
+    h.style.cssText = 'font-size:14px;margin:14px 0 6px';
+    mineBox.append(h);
+    if (!mine.length) { mineBox.append(el('p', 'hint', '還沒有人。')); return; }
+    mine.forEach((r) => {
+      const x = r.data || {};
+      const line0 = el('div');
+      line0.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line-soft)';
+      const got = pointsOfRow(x, { [name]: task }, conf, new Date().getFullYear());
+      line0.append(el('b', '', String(x.who || '')), el('span', '', [String(x.role || '組員'),
+        String(x.kind || '單次') === '常態' ? '常態　每月 ' + (Number(x.monthly) || conf.monthlyDefault) + ' 分　' + String(x.date || '').slice(0, 10) + ' 起' + (x.until ? '～' + String(x.until).slice(0, 10) : '（持續中）') : String(x.date || '').slice(0, 10),
+        '今年 ' + got.points + ' 分'].filter(Boolean).join('　')));
+      const drop = el('button', 'btn quiet');
+      drop.type = 'button';
+      drop.style.cssText = 'padding:2px 9px;font-size:12px';
+      drop.append(icon('close'), el('span', '', '移除'));
+      drop.addEventListener('click', async () => {
+        if (!window.confirm('要把 ' + x.who + ' 從這個任務的參與者移除嗎？（積分也會跟著不算）')) return;
+        drop.disabled = true;
+        const r0 = await db('remove', { object: 'participation', id: r.id, who: '任務參與者' });
+        if (!r0.ok) { drop.disabled = false; say0(false, '移不掉：' + (r0.message || r0.error)); return; }
+        mine.splice(mine.indexOf(r), 1);
+        dropRowsCache('participation');
+        paintMine();
+      });
+      line0.append(drop);
+      mineBox.append(line0);
+    });
+  };
+
+  const msg = el('p', 'hint');
+  const say0 = (ok, text) => { msg.className = ok ? 'hint' : 'err'; msg.textContent = text; };
+  paintMine();
+
+  // 要加的人
+  const h2 = el('h3', '', '加人');
+  h2.style.cssText = 'font-size:14px;margin:18px 0 6px';
+  d.body.append(h2);
+
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
+  const mk = (label0, node) => { const w = el('label'); w.style.cssText = 'display:flex;gap:5px;align-items:center;font-size:12.5px;color:var(--muted)'; w.append(el('span', '', label0), node); return w; };
+  const css = 'font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink)';
+  const kind = el('select');
+  kind.style.cssText = css;
+  ['單次', '常態'].forEach((k) => { const o = el('option', '', k); o.value = k; kind.append(o); });
+  const role = el('select');
+  role.style.cssText = css;
+  conf.roles.forEach((k) => { const o = el('option', '', k + '（' + conf.weights[k] + ' 倍）'); o.value = k; if (k === '組員') o.selected = true; role.append(o); });
+  const day = el('input');
+  day.type = 'date';
+  day.style.cssText = css;
+  day.value = String(task.start || '').slice(0, 10) || today10();
+  const monthly = el('input');
+  monthly.type = 'number';
+  monthly.min = '0';
+  monthly.step = '0.5';
+  monthly.value = String(conf.monthlyDefault);
+  monthly.style.cssText = css + ';width:80px';
+  const until = el('input');
+  until.type = 'date';
+  until.style.cssText = css;
+  const monthlyBox = mk('每月積分', monthly);
+  const untilBox = mk('結束日（留白＝持續中）', until);
+  const dayBox = mk('日期', day);
+  const setKind = () => {
+    const on = kind.value === '常態';
+    monthlyBox.hidden = !on;
+    untilBox.hidden = !on;
+    dayBox.replaceChildren(el('span', '', on ? '從哪一天開始' : '日期'), day);
+  };
+  kind.addEventListener('change', setKind);
+  bar.append(mk('類型', kind), mk('角色', role), dayBox, monthlyBox, untilBox);
+  d.body.append(bar);
+  setKind();
+
+  const picked = {};
+  const teams = {};
+  vols.forEach((r) => {
+    const v = r.data || {};
+    if (['退出', '退隊', '未錄取', '取消'].indexOf(String(v.status || '').trim()) !== -1) return;
+    const t = String(v.team || '（沒分組）');
+    (teams[t] = teams[t] || []).push(r);
+  });
+  const boxes = [];
+  Object.keys(teams).sort().forEach((t) => {
+    const h3 = el('h4', '', t);
+    h3.style.cssText = 'font-size:13px;margin:12px 0 4px;color:var(--muted)';
+    d.body.append(h3);
+    const wrap = el('div');
+    wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 16px';
+    teams[t].forEach((r) => {
+      const v = r.data || {};
+      const nick = String(v.nickname || '').trim();
+      if (!nick) return;
+      const lab = el('label');
+      lab.style.cssText = 'display:flex;gap:6px;align-items:center;font-size:13px;min-width:150px';
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.style.cssText = 'width:15px;height:15px;accent-color:var(--accent);cursor:pointer';
+      const already = mine.some((m) => String((m.data || {}).who || '').trim() === nick);
+      cb.disabled = already;
+      cb.addEventListener('change', () => { if (cb.checked) picked[nick] = v; else delete picked[nick]; count(); });
+      boxes.push(cb);
+      lab.append(cb, el('span', '', nick + (v.role ? '（' + v.role + '）' : '') + (already ? '　已加過' : '')));
+      wrap.append(lab);
+    });
+    d.body.append(wrap);
+  });
+
+  const go = el('button', 'btn pri');
+  go.type = 'button';
+  const count = () => {
+    const ids = Object.keys(picked);
+    go.disabled = !ids.length;
+    const each = kind.value === '常態'
+      ? half((Number(monthly.value) || conf.monthlyDefault) * (conf.weights[role.value] == null ? 1 : conf.weights[role.value])) + ' 分／月'
+      : half(base * (conf.weights[role.value] == null ? 1 : conf.weights[role.value])) + ' 分';
+    go.replaceChildren(icon('check'), el('span', '', ids.length ? '加入 ' + ids.length + ' 位（每人 ' + each + '）' : '先勾要加誰'));
+  };
+  [kind, role, monthly].forEach((n) => n.addEventListener('change', count));
+  count();
+  go.addEventListener('click', async () => {
+    const ids = Object.keys(picked);
+    if (!ids.length) return;
+    const regular = kind.value === '常態';
+    if (!window.confirm('要把這 ' + ids.length + ' 位加進「' + name + '」嗎？' + nlText + nlText +
+      ids.join('、') + nlText + nlText +
+      '角色：' + role.value + '　' + (regular
+        ? '常態，' + day.value + ' 起每月 ' + (Number(monthly.value) || conf.monthlyDefault) + ' 分' + (until.value ? '，到 ' + until.value : '（持續中）')
+        : '單次，' + day.value + '，每人 ' + half(base * (conf.weights[role.value] == null ? 1 : conf.weights[role.value])) + ' 分'))) return;
+    go.disabled = true;
+    go.replaceChildren(el('span', '', '寫入中…'));
+    const rows = ids.map((who) => ({
+      date: day.value, task: name, who: who, role: role.value,
+      kind: regular ? '常態' : '單次',
+      monthly: regular ? (Number(monthly.value) || conf.monthlyDefault) : '',
+      until: regular ? until.value : '',
+      attended: regular ? '' : '是',
+      note: '',
+    }));
+    const r0 = await db('bulk', { object: 'participation', rows: rows, dedupe: ['task', 'who'], who: '任務參與者' });
+    go.disabled = false;
+    count();
+    if (!r0.ok) { say0(false, '沒有成功：' + (r0.message || r0.error)); return; }
+    say0(true, '完成：加了 ' + (r0.created || 0) + ' 位' + ((r0.merged || 0) ? '（' + r0.merged + ' 位本來就在裡面，已更新）' : '') + '。到「志工積分」那一頁看累計。');
+    dropRowsCache('participation');
+    const again = await pull('participation');
+    mine.length = 0;
+    (again || []).filter((r) => String((r.data || {}).task || '').trim() === name).forEach((r) => mine.push(r));
+    paintMine();
+    boxes.forEach((cb) => { if (cb.checked) { cb.checked = false; cb.disabled = true; } });
+    Object.keys(picked).forEach((k) => delete picked[k]);
+    count();
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.addEventListener('click', () => d.hide());
+  const barGo = el('div');
+  barGo.style.cssText = 'display:flex;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)';
+  barGo.append(go, close);
+  d.body.append(barGo, msg);
+}
 
 // 一張訂單要從庫存扣哪幾本：先看會動哪幾本，確認了才寫
 async function orderStockDrawer(row) {

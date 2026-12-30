@@ -411,17 +411,32 @@ export const objects = [
   },
   {
     // 志工參與紀錄：任務、會議的出席與積分
+    // 積分＝任務的「積分」欄 × 角色加權（extras.points.weights）；
+    // 常態性參與（每週固定來幫忙那種）不用每次登記：類型選「常態」、填起算日與每月積分，
+    // 系統自己照月份累計到今天（或結束日），見管理台「志工積分」那一頁。2026-12-30 加
     id: 'participation', label: '參與紀錄', icon: 'check', sort: 65,
     title_field: 'who', // 2026-11-18 搬到 D1：正本在這裡，試算表「參與紀錄」已改名「（舊）」
     source: 'd1',
+    extras: {
+      points: {
+        // 角色加權：要調整倍數改這裡（管理台「志工積分」那一頁會把目前的倍數印出來）
+        weights: { '召集人': 1.5, '副召集人': 1.3, '組長': 1.3, '組員': 1, '臨時支援': 0.8 },
+        roles: ['召集人', '副召集人', '組長', '組員', '臨時支援'],
+        monthlyDefault: 2,
+      },
+    },
     acl: { list: ['staff'], read: ['staff'], create: ['staff'], update: ['staff'], delete: ['admin'] },
     fields: [
-      F('date', '日期', 'date', { ...stf, ...list, from: '日期' }),
+      F('date', '日期', 'date', { ...stf, ...list, from: '日期', help: '常態性參與填「從哪一天開始」' }),
       F('task', '任務名稱', 'text', { ...stf, ...list, ...req, from: '任務名稱' }),
-      F('who', '志工', 'text', { ...stf, ...list, ...req, from: '志工' }),
-      F('role', '角色', 'text', { ...stf, ...list, from: '角色' }),
+      F('who', '志工', 'text', { ...stf, ...list, ...req, from: '志工', help: '填志工的綽號（跟志工名冊同一個寫法）' }),
+      F('role', '角色', 'text', { ...stf, ...list, from: '角色', help: '召集人 1.5 倍、副召集人／組長 1.3 倍、組員 1 倍、臨時支援 0.8 倍' }),
+      F('kind', '類型', 'select', { ...stf, ...list, from: '類型', options: { items: ['單次', '常態'] },
+        help: '單次＝這個任務參加一次；常態＝每週／每月固定來幫忙，不用每次登記' }),
+      F('monthly', '每月積分', 'number', { ...stf, from: '每月積分', help: '類型「常態」用：這個人每個月給幾分' }),
+      F('until', '結束日', 'date', { ...stf, ...list, from: '結束日', help: '類型「常態」用：還在持續就留白' }),
       F('hours', '時數', 'number', { ...stf, ...list, from: '時數' }),
-      F('points', '積分', 'number', { ...stf, ...list, from: '積分' }),
+      F('points', '積分', 'number', { ...stf, ...list, from: '積分', help: '留白＝照任務積分×角色加權自動算；填了就以這裡為準' }),
       F('attended', '出席', 'text', { ...stf, ...list, from: '出席' }),
       F('note', '備註', 'text', { ...stf, from: '備註' }),
     ],
@@ -867,6 +882,7 @@ export const menus = [
   { id: 'adm_event', area: 'admin', parent_id: 'g_event', label: '課程活動清單', icon: 'cal', kind: 'object', target: 'event', sort: 24 },
   { id: 'adm_signup', area: 'admin', parent_id: 'g_event', label: '報名名單', icon: 'rows', kind: 'page', target: 'signups', sort: 25, roles: ['staff', 'admin'] },
   { id: 'adm_task', area: 'admin', label: '任務', icon: 'check', kind: 'object', target: 'task', sort: 25 },
+  { id: 'adm_points', area: 'admin', label: '志工積分', icon: 'check', kind: 'page', target: 'volpoints', sort: 26 },
   { id: 'adm_meeting', area: 'admin', label: '會議', icon: 'cal', kind: 'object', target: 'meeting', sort: 26 },
   { id: 'adm_asset', area: 'admin', label: '器材', icon: 'mic', kind: 'object', target: 'asset', sort: 27 },
   { id: 'adm_proposal', area: 'admin', label: '外部提案', icon: 'doc', kind: 'object', target: 'proposal', sort: 28 },
