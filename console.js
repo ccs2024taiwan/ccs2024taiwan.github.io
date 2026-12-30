@@ -3647,71 +3647,107 @@ function loadSheetJs() {
   return sheetJsReady;
 }
 
-// 藍新後台下載的「撥款明細」：欄名各版本不太一樣，所以自己找標題列（跟匯入銀行對帳單同一套）。
-// 認得的欄：交易序號（藍新的 TradeNo）、商店訂單編號、交易金額、手續費、實撥金額、撥款日期。
+// 藍新後台下載的明細（「信用卡請款明細」Close 檔、或撥款明細都吃得下）：
+// 欄名各版本不太一樣，所以自己找標題列（跟匯入銀行對帳單同一套）。
+// 每一格可能被包成 ="500" 這種 Excel 防呆格式，第一格還會有 BOM，都要先剝掉，
+// 不然金額全部讀成 0、交易序號變成 ="2612…" 就對不到日記帳了（2026-12-30 踩到）。
+function newebCell(v) {
+  return String(v == null ? '' : v)
+    .replace(/\uFEFF/g, '')
+    .trim()
+    .replace(/^=\s*/, '')
+    .replace(/^"([\s\S]*)"$/, '$1')
+    .trim();
+}
+
 function newebRowsFrom(grid) {
-  const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, '');
+  const clean = (v) => newebCell(v).replace(/\s+/g, '');
   const hasTrade = (r) => (r || []).some((v) => /交易序號|交易編號|藍新單號/.test(clean(v)));
   const at = (grid || []).findIndex(hasTrade);
   if (at < 0) {
     const head0 = ((grid || [])[0] || []).map(clean).filter(Boolean).slice(0, 12).join('、');
-    return { error: '這個檔案裡找不到「交易序號」那一欄，可能不是撥款明細，或欄名不一樣。' + (head0 ? '（第一列看到的欄名：' + head0 + '）' : '') };
+    return { error: '這個檔案裡找不到「交易序號」那一欄，可能不是請款／撥款明細，或欄名不一樣。' + (head0 ? '（第一列看到的欄名：' + head0 + '）' : '') };
   }
   const head = (grid[at] || []).map(clean);
   const col = (re) => head.findIndex((x) => re.test(x));
   const idx = {
     trade: col(/交易序號|交易編號|藍新單號/),
     order: col(/商店訂單編號|訂單編號|商店訂單/),
-    amount: col(/交易金額|訂單金額|^金額/),
+    amount: col(/^金額|交易金額|訂單金額|請款金額/),
     fee: col(/手續費|服務費/),
     net: col(/實撥|撥款金額|淨額|應撥/),
     day: col(/撥款日|入帳日|匯款日/),
-    tradeDay: col(/交易日|付款日|請款日/),
-    type: col(/付款方式|交易方式|支付方式/),
+    tradeDay: col(/交易日|付款日|請款日|執行日|處理日/),
+    type: col(/支付方式|付款方式|交易方式/),
+    kind: col(/請退款$|請退款別|交易種類/),
+    state: col(/處理狀態|回應訊息|狀態/),
   };
   if (idx.trade < 0) return { error: '找不到交易序號那一欄。（看到的欄名：' + head.filter(Boolean).slice(0, 12).join('、') + '）' };
   const num = (v) => {
-    const n = Number(String(v == null ? '' : v).replace(/[,\s元$]/g, ''));
+    const n = Number(newebCell(v).replace(/[,\s元$]/g, ''));
     return isNaN(n) || !n ? 0 : n;
   };
   const date = (v) => {
-    const t = String(v == null ? '' : v).trim();
+    const t = newebCell(v);
     const m = /(\d{4})[-/.年]?(\d{1,2})[-/.月]?(\d{1,2})/.exec(t);
     if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
     const d = new Date(t);
     return isNaN(d) ? '' : [d.getFullYear(), ('0' + (d.getMonth() + 1)).slice(-2), ('0' + d.getDate()).slice(-2)].join('-');
   };
-  const text = (r, i) => (i < 0 ? '' : String(r[i] == null ? '' : r[i]).trim());
+  const text = (r, i) => (i < 0 ? '' : newebCell(r[i]));
   const rows = [];
   const bad = [];
   grid.slice(at + 1).forEach((r) => {
     if (!r || !r.length) return;
     const trade = text(r, idx.trade);
+    const whole = (r || []).map(newebCell).join('');
     if (!trade || /合計|小計|總計/.test(trade)) {
-      if ((r || []).some((v) => String(v || '').trim()) && /合計|小計|總計/.test(r.join(''))) return;
-      if ((r || []).some((v) => String(v || '').trim())) bad.push(r.join(' ').slice(0, 40));
+      if (whole && !/合計|小計|總計/.test(whole)) bad.push(whole.slice(0, 40));
       return;
     }
     const amount = num(r[idx.amount]);
     const fee = num(r[idx.fee]);
-    const net = num(r[idx.net]) || (amount - fee);
+    const netCol = num(r[idx.net]);
+    const kind = text(r, idx.kind);
     rows.push({
-      trade: trade, order: text(r, idx.order), amount: amount, fee: fee, net: net,
+      trade: trade, order: text(r, idx.order), amount: amount, fee: fee,
+      net: netCol || (amount - fee),
       day: date(r[idx.day]), tradeDay: date(r[idx.tradeDay]), type: text(r, idx.type),
+      kind: kind, state: text(r, idx.state),
+      refund: /退款|退貨|取消/.test(kind),      // 退款那幾筆要人工處理，不自動掛批號
     });
   });
   const days = rows.map((x) => x.day).filter(Boolean).sort();
+  const months = {};
+  rows.forEach((x) => {
+    const m = String(x.tradeDay || x.day || '').slice(0, 7);
+    if (!m) return;
+    const g = months[m] = months[m] || { month: m, count: 0, amount: 0, fee: 0 };
+    g.count += 1;
+    g.amount += x.amount;
+    g.fee += x.fee;
+  });
   return {
     rows: rows, bad: bad,
-    day: days.length ? days[days.length - 1] : '',
+    day: days.length ? days[days.length - 1] : '',   // 請款明細裡沒有撥款日，就讓她自己填
+    months: Object.keys(months).sort().map((m) => months[m]),
+    refunds: rows.filter((x) => x.refund).length,
     gross: rows.reduce((t, x) => t + x.amount, 0),
     fee: rows.reduce((t, x) => t + x.fee, 0),
     net: rows.reduce((t, x) => t + x.net, 0),
   };
 }
 
-// 撥款明細的每一筆，對回日記帳裡的那一列。
-// 先用備註裡的「藍新 交易序號」對；對不到再用單號（書籍訂單早期只記「藍新」沒記序號）。
+// 會費線上刷卡的商店訂單編號是 D＋會員編號＋民國年＋方案（例 DB00070116AR103546），
+// 日記帳那一列的單號是「B00070-116」，所以要換算過才對得起來。
+function newebNoGuess(order) {
+  const o = String(order || '').trim();
+  const m = /^D([A-Za-z]{1,2}\d{3,6})(\d{3})[APap]/.exec(o);
+  return m ? m[1].toUpperCase() + '-' + m[2] : '';
+}
+
+// 明細的每一筆，對回日記帳裡的那一列。
+// 先用備註裡的「藍新 交易序號」對；對不到再用單號（書籍訂單早期只記「藍新」沒記序號、會費換算過的單號）。
 function newebMatch(rows, journal) {
   const J = (journal || []).map((r) => ({ row: r, d: r.data || r }));
   const byTrade = {};
@@ -3721,17 +3757,23 @@ function newebMatch(rows, journal) {
     const m = /藍新\s*([A-Za-z0-9_-]+)/.exec(String(x.d.note || ''));
     if (m) byTrade[m[1]] = byTrade[m[1]] || x;
     const no = String(x.d.no || '').trim();
-    if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) byNo[no] = byNo[no] || x;
+    if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) byNo[no.toUpperCase()] = byNo[no.toUpperCase()] || x;
   });
+  const findNo = (order) => {
+    const o = String(order || '').trim().toUpperCase();
+    if (!o) return null;
+    return byNo[o] || byNo[o.replace(/R\d{6}$/, '')] || byNo[newebNoGuess(order).toUpperCase()] || null;
+  };
   return (rows || []).map((x) => {
-    const hit = byTrade[x.trade] || (x.order ? (byNo[x.order] || byNo[String(x.order).replace(/R\d{6}$/, '')]) : null) || null;
+    const hit = byTrade[x.trade] || findNo(x.order) || null;
     const d = hit ? hit.d : null;
     const batch = d ? String(d.batch || '').trim() : '';
     const same = d ? (Number(d.income) || 0) === x.amount : false;
     return {
       file: x, hit: hit, data: d, batch: batch, same: same,
       how: !d ? '' : (byTrade[x.trade] ? '交易序號' : '訂單編號'),
-      why: !d ? '日記帳裡找不到這筆刷卡收入' : batch ? '已經掛過批號 ' + batch : !same ? '金額跟日記帳不一樣' : '',
+      why: x.refund ? '這一筆是退款，要人工處理' :
+        !d ? '日記帳裡找不到這筆刷卡收入' : batch ? '已經掛過批號 ' + batch : !same ? '金額跟日記帳不一樣' : '',
     };
   });
 }
@@ -3980,8 +4022,15 @@ async function viewNewebPayout() {
 
   const preview = (name, got, hits) => {
     out.replaceChildren();
-    out.append(el('p', '', name + '：讀到 ' + got.rows.length + ' 筆交易，刷卡合計 ' + nt(got.gross) + ' 元、手續費 ' + nt(got.fee) + ' 元、實撥 ' + nt(got.net) + ' 元'));
+    out.append(el('p', '', name + '：讀到 ' + got.rows.length + ' 筆交易' + (got.refunds ? '（其中 ' + got.refunds + ' 筆是退款）' : '') +
+      '，刷卡合計 ' + nt(got.gross) + ' 元、手續費 ' + nt(got.fee) + ' 元、淨額 ' + nt(got.net) + ' 元'));
     if (got.bad.length) out.append(el('p', 'hint', '有 ' + got.bad.length + ' 列沒有交易序號，會跳過（通常是表頭或小計）。'));
+    // 一個檔案常常橫跨好幾個月（藍新是一個月撥一次），同一批只能掛同一個月的
+    const many = (got.months || []).length > 1;
+    if (got.months && got.months.length) {
+      out.append(el('p', 'hint', '依交易月份：' + got.months.map((g) => g.month + '　' + g.count + ' 筆　' + nt(g.amount) + ' 元（手續費 ' + nt(g.fee) + '）').join('　｜　') +
+        (many ? '　← 這個檔橫跨好幾個月，一批只掛一個月的：下面先挑月份，不要全部勾。' : '')));
+    }
 
     // 撥款日：檔案上有就帶進來，沒有就自己填；撥款批號照撥款日取
     const bar0 = el('div');
@@ -4021,13 +4070,14 @@ async function viewNewebPayout() {
       cb.type = 'checkbox';
       cb.style.cssText = 'width:15px;height:15px;margin-top:3px;accent-color:var(--accent);cursor:pointer';
       const key = String(i);
-      const okRow = !!x.data && !x.batch && x.same;
+      const okRow = !!x.data && !x.batch && x.same && !x.file.refund;
       cb.disabled = !okRow;
-      cb.checked = okRow && x.how === '交易序號';
+      cb.checked = okRow && x.how === '交易序號' && !many;   // 跨月的檔不先勾，請她挑月份
+      row.dataset.month = String(x.file.tradeDay || x.file.day || '').slice(0, 7);
       if (cb.checked) picked[key] = x;
       cb.addEventListener('change', () => { if (cb.checked) picked[key] = x; else delete picked[key]; count(); });
       boxes.push(cb);
-      const txt = x.file.trade + '　' + nt(x.file.amount) + ' 元' + (x.file.fee ? '（手續費 ' + nt(x.file.fee) + '）' : '') +
+      const txt = (x.file.tradeDay ? x.file.tradeDay + '　' : '') + x.file.trade + '　' + nt(x.file.amount) + ' 元' + (x.file.fee ? '（手續費 ' + nt(x.file.fee) + '）' : '') +
         (x.file.order ? '　' + x.file.order : '') +
         (x.data ? '　→　' + String(x.data.date || '').slice(0, 10) + ' ' + String(x.data.summary || '') + ' ' + nt(x.data.income) + ' 元（照' + x.how + '對到）' : '') +
         (x.why ? '　⚠ ' + x.why : '');
@@ -4040,6 +4090,27 @@ async function viewNewebPayout() {
 
     const bar = el('div');
     bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0';
+    // 只勾某一個月的（藍新一個月撥一次，一批就是一個月）
+    if ((got.months || []).length) {
+      const pickMonth = el('select');
+      pickMonth.style.cssText = 'font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--sub);color:var(--ink)';
+      const first = el('option', '', '只勾某個月的…');
+      first.value = '';
+      pickMonth.append(first);
+      got.months.forEach((g) => { const o = el('option', '', g.month + '（' + g.count + ' 筆）'); o.value = g.month; pickMonth.append(o); });
+      pickMonth.addEventListener('change', () => {
+        const want = pickMonth.value;
+        if (!want) return;
+        boxes.forEach((cb, i) => {
+          const same0 = rowsBox.children[i] && rowsBox.children[i].dataset.month === want;
+          if (cb.disabled) return;
+          if (same0 && !cb.checked) cb.click();
+          if (!same0 && cb.checked) cb.click();
+        });
+      });
+      bar0.append(pickMonth);
+    }
+
     const all = el('button', 'btn quiet');
     all.type = 'button';
     all.textContent = '全部勾起來';
