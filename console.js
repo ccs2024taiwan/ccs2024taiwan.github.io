@@ -4153,7 +4153,7 @@ async function viewNewebPayout() {
       const undo = el('button', 'btn quiet');
       undo.type = 'button';
       undo.style.cssText = 'padding:3px 10px;font-size:12px';
-      undo.append(icon('close'), el('span', '', '還原這一批'));
+      undo.append(icon('out'), el('span', '', '還原這一批'));
       undo.addEventListener('click', async () => {
         if (!window.confirm('要還原 ' + b + ' 嗎？' + nlText + nlText +
           '・' + keep.length + ' 筆刷卡收入的撥款批號會清掉（收入本身不動）' + nlText +
@@ -5660,7 +5660,7 @@ async function taskVolunteersDrawer(row) {
     Object.keys(conf.weights).map((k) => k + ' ' + conf.weights[k] + ' 倍').join('、');
 
   // 已經加過的
-  const已 = el('div');
+  const mineBox = el('div');
   d.body.append(mineBox);
   const paintMine = () => {
     mineBox.replaceChildren();
@@ -5679,7 +5679,7 @@ async function taskVolunteersDrawer(row) {
       const drop = el('button', 'btn quiet');
       drop.type = 'button';
       drop.style.cssText = 'padding:2px 9px;font-size:12px';
-      drop.append(icon('close'), el('span', '', '移除'));
+      drop.append(icon('out'), el('span', '', '移除'));
       drop.addEventListener('click', async () => {
         if (!window.confirm('要把 ' + x.who + ' 從這個任務的參與者移除嗎？（積分也會跟著不算）')) return;
         drop.disabled = true;
@@ -5805,11 +5805,17 @@ async function taskVolunteersDrawer(row) {
       attended: regular ? '' : '是',
       note: '',
     }));
-    const r0 = await db('bulk', { object: 'participation', rows: rows, dedupe: ['task', 'who'], who: '任務參與者' });
+    // 一筆一筆建（/api/bulk 要 admin 才能用，重複的人畫面上已經擋掉了）
+    let made = 0;
+    let bad0 = '';
+    for (const one of rows) {
+      const r0 = await db('save', { object: 'participation', id: '', data: one });
+      if (r0.ok) made += 1; else bad0 = bad0 || (one.who + '：' + (r0.message || r0.error));
+    }
     go.disabled = false;
     count();
-    if (!r0.ok) { say0(false, '沒有成功：' + (r0.message || r0.error)); return; }
-    say0(true, '完成：加了 ' + (r0.created || 0) + ' 位' + ((r0.merged || 0) ? '（' + r0.merged + ' 位本來就在裡面，已更新）' : '') + '。到「志工積分」那一頁看累計。');
+    if (!made) { say0(false, '沒有成功：' + (bad0 || '未知原因')); return; }
+    say0(!bad0, '完成：加了 ' + made + ' 位' + (bad0 ? '，但有人沒成功（' + bad0 + '）' : '') + '。到「志工積分」那一頁看累計。');
     dropRowsCache('participation');
     const again = await pull('participation');
     mine.length = 0;
