@@ -3752,13 +3752,28 @@ function newebMatch(rows, journal) {
   const J = (journal || []).map((r) => ({ row: r, d: r.data || r }));
   const byTrade = {};
   const byNo = {};
+  const taken = {};
   J.forEach((x) => {
     if (!(Number(x.d.income) || 0)) return;
     const m = /藍新\s*([A-Za-z0-9_-]+)/.exec(String(x.d.note || ''));
-    if (m) byTrade[m[1]] = byTrade[m[1]] || x;
+    if (m) { byTrade[m[1]] = byTrade[m[1]] || x; taken[String(x.row.id || '')] = 1; }
     const no = String(x.d.no || '').trim();
     if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) byNo[no.toUpperCase()] = byNo[no.toUpperCase()] || x;
   });
+  // 對不到的時候：找「同金額、日期相差 10 天以內」的收入當候選，讓人確認是不是同一筆
+  // （早期的線上付款只記「藍新」沒記序號，或者是人工記的那幾筆）
+  const near = (a, b) => {
+    const x0 = new Date(String(a || '').slice(0, 10));
+    const y0 = new Date(String(b || '').slice(0, 10));
+    if (isNaN(x0) || isNaN(y0)) return 9999;
+    return Math.abs((x0 - y0) / 86400000);
+  };
+  const maybesFor = (f) => J.filter((x) => {
+    if (taken[String(x.row.id || '')]) return false;
+    if ((Number(x.d.income) || 0) !== f.amount) return false;
+    if (/藍新\s*[A-Za-z0-9_-]+/.test(String(x.d.note || ''))) return false; // 已經記了別的序號
+    return near(x.d.date, f.tradeDay || f.day) <= 10;
+  }).slice(0, 5);
   const findNo = (order) => {
     const o = String(order || '').trim().toUpperCase();
     if (!o) return null;
@@ -3771,6 +3786,7 @@ function newebMatch(rows, journal) {
     const same = d ? (Number(d.income) || 0) === x.amount : false;
     return {
       file: x, hit: hit, data: d, batch: batch, same: same,
+      maybes: (!d && !x.refund) ? maybesFor(x) : [],
       how: !d ? '' : (byTrade[x.trade] ? '交易序號' : '訂單編號'),
       why: x.refund ? '這一筆是退款，要人工處理' :
         !d ? '日記帳裡找不到這筆刷卡收入' : batch ? '已經掛過批號 ' + batch : !same ? '金額跟日記帳不一樣' : '',
@@ -3907,6 +3923,9 @@ async function viewNewebPayout() {
   sheet.append(hint('線上刷卡在刷卡那天就記了收入（付款方式「其他」、備註「藍新＋交易序號」），錢是月底扣掉手續費才整批匯進第一銀行。' +
     '把撥款明細（.csv／.xls／.xlsx）丟進來，系統會對出這批有哪些交易、幫那幾列掛上同一個撥款批號，並補寫一筆手續費支出（5900 銀行手續費，憑證欄留空給您事後補電子發票號碼）。'));
   sheet.append(hint('勾起來的才會掛批號，沒勾的不動。對完可以在下面「已經對過的批次」按還原，把批號清掉、手續費那一列刪掉。'));
+  sheet.append(hint('顯示「日記帳裡找不到這筆刷卡收入」的那幾列是鎖起來的，按哪一顆都不會動到它們。' +
+    '如果日記帳裡有同金額、日期相近的收入，下面會列出來讓您指認（「就是這一筆」只是把交易序號寫進它的備註，不會新增收入）。' +
+    '按到最後還是找不到的，多半是 11/21 搬家以前記在試算表舊日記帳的，那就不要補，免得重複記帳。'));
 
   const drop = el('div');
   drop.style.cssText = 'border:1.5px dashed var(--line);border-radius:12px;padding:28px 18px;text-align:center;margin:4px 0 16px;cursor:pointer;background:var(--sub)';
@@ -3921,6 +3940,8 @@ async function viewNewebPayout() {
   const out = el('div');
   const done0 = el('div');
   sheet.append(out, done0);
+  let lastName = '';
+  let lastGot = null;
 
   const loadAll = async (object) => {
     const first = await db('list', { object: object, limit: 1000 });
@@ -4017,7 +4038,18 @@ async function viewNewebPayout() {
     out.replaceChildren(el('p', 'hint', '對日記帳中…'));
     const journal = await loadAll('journal');
     if (!journal) { out.replaceChildren(el('p', 'err', '讀不到日記帳')); return; }
+    lastName = file.name;
+    lastGot = got;
     preview(file.name, got, newebMatch(got.rows, journal));
+  };
+
+  // 把交易序號補進某一列的備註之後，重新對一次（不用再丟一次檔案）
+  const rematch = async () => {
+    if (!lastGot) return;
+    dropRowsCache('journal');
+    const journal = await loadAll('journal');
+    if (!journal) return;
+    preview(lastName, lastGot, newebMatch(lastGot.rows, journal));
   };
 
   const preview = (name, got, hits) => {
@@ -4073,7 +4105,7 @@ async function viewNewebPayout() {
       const okRow = !!x.data && !x.batch && x.same && !x.file.refund;
       cb.disabled = !okRow;
       cb.checked = okRow && x.how === '交易序號' && !many;   // 跨月的檔不先勾，請她挑月份
-      row.dataset.month = String(x.file.tradeDay || x.file.day || '').slice(0, 7);
+      cb.dataset.month = String(x.file.tradeDay || x.file.day || '').slice(0, 7);
       if (cb.checked) picked[key] = x;
       cb.addEventListener('change', () => { if (cb.checked) picked[key] = x; else delete picked[key]; count(); });
       boxes.push(cb);
@@ -4085,6 +4117,45 @@ async function viewNewebPayout() {
       if (x.why) span.style.color = 'var(--alert)';
       row.append(cb, span);
       rowsBox.append(row);
+
+      // 對不到，但日記帳裡有同金額、日期相近的收入：讓她確認是哪一筆，
+      // 按下去只是把「藍新 交易序號」補進那一列的備註（不新增任何收入），補完就對得上了
+      if ((x.maybes || []).length) {
+        const fix = el('div');
+        fix.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;padding:0 0 8px 23px;color:var(--muted)';
+        fix.append(el('span', '', '日記帳裡有同金額的：'));
+        const pick0 = el('select');
+        pick0.style.cssText = 'font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:420px';
+        x.maybes.forEach((m, k) => {
+          const o = el('option', '', String(m.d.date || '').slice(0, 10) + '　' + String(m.d.summary || '') + '　' + nt(m.d.income) + ' 元' +
+            (m.d.method ? '　' + m.d.method : '') + (m.d.note ? '　備註：' + m.d.note : ''));
+          o.value = String(k);
+          pick0.append(o);
+        });
+        const use = el('button', 'btn quiet');
+        use.type = 'button';
+        use.style.cssText = 'padding:2px 9px;font-size:12px';
+        use.append(icon('check'), el('span', '', '就是這一筆'));
+        use.addEventListener('click', async () => {
+          const m = x.maybes[Number(pick0.value) || 0];
+          if (!m) return;
+          const was = String(m.d.note || '').trim();
+          const note = (was === '藍新' || !was) ? '藍新 ' + x.file.trade : was + '；藍新 ' + x.file.trade;
+          if (!window.confirm('要把交易序號寫進這一列的備註嗎？' + nlText + nlText +
+            String(m.d.date || '').slice(0, 10) + '　' + String(m.d.summary || '') + '　' + nt(m.d.income) + ' 元' + nlText +
+            '備註：' + (was || '（空白）') + '　→　' + note + nlText + nlText +
+            '只改備註，不會新增任何收入。改完這一筆就對得上了。')) return;
+          use.disabled = true;
+          const r0 = await db('save-many', { object: 'journal', who: '藍新撥款補序號', rows: [{ id: m.row.id, data: { note: note } }] });
+          use.disabled = false;
+          if (!r0.ok) { msg.className = 'err'; msg.textContent = '沒有成功：' + (r0.message || r0.error); return; }
+          msg.className = 'hint';
+          msg.textContent = '已經把 ' + x.file.trade + ' 寫進那一列的備註，重新對一次…';
+          rematch();
+        });
+        fix.append(pick0, use);
+        rowsBox.append(fix);
+      }
     });
     count();
 
@@ -4102,7 +4173,7 @@ async function viewNewebPayout() {
         const want = pickMonth.value;
         if (!want) return;
         boxes.forEach((cb, i) => {
-          const same0 = rowsBox.children[i] && rowsBox.children[i].dataset.month === want;
+          const same0 = cb.dataset.month === want;
           if (cb.disabled) return;
           if (same0 && !cb.checked) cb.click();
           if (!same0 && cb.checked) cb.click();
