@@ -1428,6 +1428,15 @@ function openDrawer(obj, row) {
   d.tools.replaceChildren();
   d.body.replaceChildren();
   showDetail(obj, row, d.body);
+  // 志工：點開哪一位就直接把積分與參與紀錄接在下面（2026-12-30 秘書長要求）
+  if (obj.id === 'volunteer' && String((row.data || {}).nickname || '').trim()) {
+    const h = el('h3', '', '積分與參與紀錄');
+    h.style.cssText = 'font-size:14px;margin:20px 0 4px;padding-top:14px;border-top:1px solid var(--line)';
+    const info = el('p', 'hint', '計算中…');
+    const box = el('div');
+    d.body.append(h, info, box);
+    paintVolPoints(box, String(row.data.nickname).trim(), info);
+  }
   d.scrim.classList.add('on');
   d.drawer.classList.add('on');
   d.body.scrollTop = 0;
@@ -5615,6 +5624,8 @@ const ROW_ACTIONS = {
   ],
   meeting: [
     { label: '發送會議通知', icon: 'out', run: (row) => meetingNoticeDrawer(row) },
+    // 開完會按這顆：勾實際出席的人，每人寫一列參與紀錄（出席積分 1）
+    { label: '結算出席', icon: 'check', run: (row) => meetingAttendDrawer(row) },
   ],
   member: [
     // drawerOnly：只在點開那一筆的抽屜裡出現，清單不多一欄
@@ -5834,6 +5845,140 @@ async function taskVolunteersDrawer(row) {
   barGo.append(go, close);
   d.body.append(barGo, msg);
 }
+
+// 會議開完：勾實際出席的人，每人寫一列參與紀錄（出席積分 1，見 Admin.gs 的 MEETING_SETTLE）。
+// LINE 回覆過「#出席」的會預先勾好；回覆出席卻沒勾＝缺席、回覆請假＝請假。
+// 重跑同一場只會更新既有那幾列，不會重複寫。
+async function meetingAttendDrawer(row) {
+  const id = String(row.id || (row.data && row.data.id) || '').trim();
+  const d = ensureDrawer();
+  d.title.replaceChildren(el('span', '', '結算出席'));
+  d.tools.replaceChildren();
+  d.body.replaceChildren();
+  const info = el('p', 'hint', '讀取名單中…');
+  d.body.append(info);
+  d.scrim.classList.add('on');
+  d.drawer.classList.add('on');
+  d.body.scrollTop = 0;
+
+  const got = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'meeting_attend', id: id });
+  if (!got || !got.ok) { info.className = 'err'; info.textContent = '讀不到：' + ((got && (got.message || got.error)) || '未知原因'); return; }
+  d.title.replaceChildren(el('span', '', '結算出席　' + got.name));
+  info.className = 'hint';
+  info.textContent = got.when + (got.status ? '　' + got.status : '');
+  d.body.append(hint('勾實際出席的志工。有勾＝出席（積分 ' + got.points + '，角色「' + got.role + '」）；LINE 回覆出席卻沒勾＝缺席；回覆請假＝請假；兩種都沒有就不寫。' +
+    '同一場重跑只會更新原本那幾列，不會重複。結算完會順便把會議狀態改成「已召開」，積分在「志工積分」那一頁看得到。'));
+  if ((got.strangers || []).length) d.body.append(el('p', 'err', '這幾位 LINE 回覆的人不在在職志工名單，不會寫入：' + got.strangers.join('、')));
+  if ((got.done || []).length) d.body.append(hint('這一場之前結算過：' + got.done.map((x) => x.who + ' ' + x.attended).join('、') + '。重新勾選後按確認就會更新。'));
+
+  const doneOf = {};
+  (got.done || []).forEach((x) => (doneOf[x.who] = x.attended));
+  const boxes = [];
+  const wrap = el('div');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;margin:10px 0 0;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px';
+  (got.list || []).forEach((p) => {
+    const lab = el('label');
+    lab.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0';
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.style.cssText = 'width:15px;height:15px;accent-color:var(--accent);cursor:pointer';
+    cb.checked = doneOf[p.name] ? doneOf[p.name] === '出席' : p.rsvp === '出席';
+    cb.dataset.who = p.name;
+    cb.addEventListener('change', count);
+    boxes.push(cb);
+    const tag = p.rsvp === '出席' ? 'LINE 回覆出席' : p.rsvp === '請假' ? 'LINE 回覆請假' : '未回覆';
+    const note0 = el('small', '', '　' + tag + (doneOf[p.name] ? '　上次結算：' + doneOf[p.name] : ''));
+    note0.style.color = 'var(--muted)';
+    lab.append(cb, el('span', '', p.name), note0);
+    wrap.append(lab);
+  });
+  d.body.append(wrap);
+  if (!(got.list || []).length) d.body.append(el('p', 'err', '這一場沒有受邀的在職志工（看「通知對象」那一欄）。'));
+
+  const msg = el('p', 'hint');
+  const go = el('button', 'btn pri');
+  go.type = 'button';
+  function count() {
+    const n = boxes.filter((b) => b.checked).length;
+    go.replaceChildren(icon('check'), el('span', '', '確認結算（出席 ' + n + ' 人）'));
+  }
+  count();
+  const all = el('button', 'btn quiet');
+  all.type = 'button';
+  all.textContent = '全部到齊';
+  all.addEventListener('click', () => { boxes.forEach((b) => { b.checked = true; }); count(); });
+  const none = el('button', 'btn quiet');
+  none.type = 'button';
+  none.textContent = '全部不勾';
+  none.addEventListener('click', () => { boxes.forEach((b) => { b.checked = false; }); count(); });
+  go.addEventListener('click', async () => {
+    const names = boxes.filter((b) => b.checked).map((b) => b.dataset.who);
+    if (!window.confirm('要照這樣結算 ' + got.name + ' 的出席嗎？' + nlText + nlText +
+      '出席 ' + names.length + ' 人：' + (names.join('、') || '（沒有人）') + nlText + nlText +
+      '每位出席的會拿 ' + got.points + ' 分，會議狀態會改成「已召開」。')) return;
+    go.disabled = true;
+    go.replaceChildren(el('span', '', '寫入中…'));
+    const done = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'meeting_attend_apply', id: id, names: names });
+    go.disabled = false;
+    count();
+    if (!done || !done.ok) { msg.className = 'err'; msg.textContent = '沒有成功：' + ((done && (done.message || done.error)) || '未知原因'); return; }
+    msg.className = 'hint';
+    msg.textContent = done.text;
+    dropRowsCache('participation');
+    dropRowsCache('meeting');
+  });
+  const close = el('button', 'btn quiet');
+  close.type = 'button';
+  close.textContent = '關閉';
+  close.addEventListener('click', () => d.hide());
+  const bar = el('div');
+  bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)';
+  bar.append(go, all, none, close);
+  d.body.append(bar, msg);
+}
+
+// 一位志工的積分明細，畫在指定的容器裡（志工抽屜與積分頁共用）
+async function paintVolPoints(box, who, info) {
+  const pull = async (object) => {
+    const r = await db('list', { object: object, limit: 1000 });
+    return r.ok ? (r.rows || []) : [];
+  };
+  const [parts, tasks] = [await pull('participation'), await pull('task')];
+  const mine = parts.filter((r) => String((r.data || {}).who || '').trim() === who);
+  if (info) info.textContent = '共 ' + mine.length + ' 筆參與紀錄';
+  box.replaceChildren();
+  if (!mine.length) {
+    box.append(el('p', 'hint', '還沒有參與紀錄。到「任務」那一頁按「加參與志工」，或開完會在「會議」那一頁按「結算出席」，就會記在這裡。'));
+    return;
+  }
+  // 有紀錄的年度，新的在前
+  const years = {};
+  const nowY = new Date().getFullYear();
+  years[nowY] = 1;
+  mine.forEach((r) => {
+    const y = Number(String((r.data || {}).date || '').slice(0, 4));
+    if (y) years[y] = 1;
+    if (String((r.data || {}).kind || '') === '常態') { for (let k = y || nowY; k <= nowY; k++) years[k] = 1; }
+  });
+  Object.keys(years).map(Number).sort((a, b) => b - a).forEach((year) => {
+    const table = pointsTable(mine, tasks, [], year);
+    const x = table.filter((t) => t.who === who)[0];
+    if (!x || (!x.total && !x.rows.length)) return;
+    const h = el('h3', '', rocYear(year) + ' 年度　' + x.total + ' 分');
+    h.style.cssText = 'font-size:14px;margin:16px 0 6px';
+    box.append(h);
+    box.append(el('p', 'hint', '單次 ' + x.once + ' 分、常態 ' + x.regular + ' 分，共 ' + x.rows.length + ' 筆。'));
+    const rows0 = x.rows.slice().sort((a, b) => (String(a.data.date || '') < String(b.data.date || '') ? 1 : -1));
+    box.append(tableOf(['日期', '任務／會議', '角色', '出席', '積分'], rows0.map((r) => [
+      String(r.data.date || '').slice(0, 10),
+      String(r.data.task || ''),
+      String(r.data.role || '') + (r.kind === '常態' ? '（常態 ' + r.months + ' 個月）' : ''),
+      String(r.data.attended || ''),
+      nt(r.points),
+    ])));
+  });
+}
+
 
 // 一張訂單要從庫存扣哪幾本：先看會動哪幾本，確認了才寫
 async function orderStockDrawer(row) {

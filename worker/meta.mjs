@@ -694,6 +694,9 @@ export const objects = [
     fields: [
       F('name', '會議名稱', 'text', { ...stf, ...list, ...req, from: '會議名稱' }),
       F('type', '類型', 'text', { ...stf, ...list, from: '類型' }),
+      // 結算出席時每位出席者拿幾分（留白＝1 分）。月會 1 分、志工訓或志工團聚會想給多一點就填在這裡
+      F('points', '出席積分', 'number', { ...stf, ...list, from: '出席積分',
+        help: '按「結算出席」時，每位出席的志工拿幾分。留白＝1 分；志工訓、志工團聚會想給多一點就填在這裡' }),
       F('date', '日期', 'date', { ...stf, ...list, from: '日期' }),
       F('time', '時間', 'text', { ...stf, ...list, from: '時間' }),
       F('place', '地點', 'text', { ...stf, ...list, from: '地點' }),
