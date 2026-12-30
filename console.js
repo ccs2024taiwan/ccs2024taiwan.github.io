@@ -3760,8 +3760,10 @@ function newebMatch(rows, journal) {
     if (!(Number(x.d.income) || 0)) return;
     const sn = serialOf(x);
     if (sn) (byTrade[sn] = byTrade[sn] || []).push(x);
+    // 單號就是訂單編號，不再要求備註要有「藍新」：
+    // 早期很多刷卡的訂單備註是空的或寫「已更新 10/17」，這樣全部對不到（2026-12-30）
     const no = String(x.d.no || '').trim().toUpperCase();
-    if (no && /藍新/.test(String(x.d.note || '') + String(x.d.method || ''))) (byNo[no] = byNo[no] || []).push(x);
+    if (no) (byNo[no] = byNo[no] || []).push(x);
   });
   const near = (a0, b0) => {
     const x0 = new Date(String(a0 || '').slice(0, 10));
