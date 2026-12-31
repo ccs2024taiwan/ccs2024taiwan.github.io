@@ -8955,8 +8955,109 @@ async function viewLine() {
   const statusBox = el('div');
   const cmdHost = el('div');
   const bindHost = el('div');
+  const chatHost = el('div');
   const logHost = el('div');
-  sheet.append(statusBox, cmdHost, bindHost, logHost);
+  sheet.append(statusBox, cmdHost, bindHost, chatHost, logHost);
+
+  // 傳過訊息、還沒綁定的人：催繳會費時一個一個綁用的。
+  // LINE 只給得到對方自己的暱稱（後台聊天室自己改的備註讀不到），所以這裡把 LINE 回傳的名稱原樣印出來；
+  // 名稱裡有會員編號就自動配對、按一下就綁好。
+  const paintChat = async () => {
+    chatHost.replaceChildren();
+    const title = el('h2', '', '傳過訊息的人');
+    title.style.cssText = 'font-size:15px;margin:22px 0 8px';
+    chatHost.append(title);
+    const tip = el('p', 'hint', '讀取中…');
+    chatHost.append(tip);
+    const r = await db('line-users', {});
+    if (!r.ok) { tip.className = 'err'; tip.textContent = '讀不到：' + (r.message || r.error); return; }
+    const rows = r.rows || [];
+    const members = r.members || [];
+    const unbound = rows.filter((x) => !x.boundTo);
+    tip.className = 'hint';
+    tip.textContent = '私訊過小幫手的有 ' + rows.length + ' 位，其中 ' + unbound.length + ' 位還沒綁到會員。' +
+      (r.hasToken ? '' : '（還沒設定 LINE 金鑰，所以抓不到名稱）') +
+      '　名稱是對方自己的 LINE 暱稱——您在後台聊天室改的備註，LINE 不給程式讀。名稱裡有會員編號的會自動幫您配好。';
+    if (!rows.length) {
+      chatHost.append(el('p', 'hint', '還沒有人私訊過小幫手。您在官方帳號傳訊息給會員後，只要對方回一句話，他就會出現在這裡。'));
+      return;
+    }
+
+    const msg = el('p', 'hint');
+    const list = el('div');
+    chatHost.append(list, msg);
+    rows.forEach((x) => {
+      const row = el('div');
+      row.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;padding:8px 0;border-bottom:1px solid var(--line-soft)';
+      const nameTag = el('b', '', x.name || '（LINE 沒給名稱）');
+      row.append(nameTag);
+      const meta = el('span', '', x.messages + ' 則　最後 ' + String(x.lastAt || '').replace('T', ' ').slice(5, 16) +
+        (x.lastText ? '「' + x.lastText + '」' : ''));
+      meta.style.color = 'var(--muted)';
+      row.append(meta);
+
+      if (x.boundTo) {
+        const okTag = el('b', 'ok', '已綁 ' + x.boundTo.id + ' ' + (x.boundTo.name || ''));
+        okTag.style.cssText = 'font-size:12px;padding:2px 10px;border-radius:999px;background:var(--sub);color:var(--ink)';
+        row.append(okTag);
+      }
+      const pick = el('select');
+      pick.style.cssText = 'font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:260px';
+      const blank = el('option', '', x.boundTo ? '（解除綁定）' : '（還沒綁，挑一位）');
+      blank.value = '';
+      pick.append(blank);
+      members.forEach((m) => {
+        const o = el('option', '', m.id + '　' + m.name + (m.lineId && m.lineId !== x.userId ? '（已綁別的 LINE）' : ''));
+        o.value = m.id;
+        pick.append(o);
+      });
+      if (x.boundTo) pick.value = x.boundTo.id;
+      else if (x.guess) pick.value = x.guess.id;
+      row.append(pick);
+      if (x.guess && !x.boundTo) {
+        const g = el('small', '', '照' + x.guessBy + '猜的');
+        g.style.color = 'var(--alert)';
+        row.append(g);
+      }
+      const go = el('button', 'btn quiet');
+      go.type = 'button';
+      go.style.cssText = 'padding:3px 10px;font-size:12px';
+      go.append(icon('link'), el('span', '', '綁定'));
+      go.addEventListener('click', async () => {
+        const want = pick.value;
+        const label = want ? want + ' ' + ((members.filter((m) => m.id === want)[0] || {}).name || '') : '';
+        if (!window.confirm(want
+          ? '要把 LINE 的「' + (x.name || '這個人') + '」綁給 ' + label + ' 嗎？' + nlText + nlText +
+            '綁好之後，他傳給小幫手的訊息與圖片會出現在那位會員的頁面上，簽到、查會籍也認得出他。'
+          : '要解除「' + (x.name || '這個人') + '」的綁定嗎？')) return;
+        go.disabled = true;
+        const done = await db('line-bind-user', { userId: x.userId, memberId: want });
+        go.disabled = false;
+        if (!done.ok) { msg.className = 'err'; msg.textContent = '沒有成功：' + (done.message || done.error); return; }
+        msg.className = 'hint';
+        msg.textContent = want ? '已經把「' + (x.name || x.userId.slice(0, 8)) + '」綁給 ' + label + '。' : '已經解除綁定。';
+        dropRowsCache('member');
+        paintChat();
+      });
+      row.append(go);
+      list.append(row);
+    });
+
+    const again = el('button', 'btn quiet');
+    again.type = 'button';
+    again.style.cssText = 'margin-top:12px';
+    again.append(icon('find'), el('span', '', '重新跟 LINE 要一次名稱'));
+    again.addEventListener('click', async () => {
+      again.disabled = true;
+      msg.className = 'hint';
+      msg.textContent = '問 LINE 中…';
+      const r2 = await db('line-users', { refresh: true });
+      again.disabled = false;
+      msg.textContent = r2.ok ? '更新了 ' + (r2.asked || 0) + ' 個人的名稱。' : '沒有成功：' + (r2.message || r2.error);
+      if (r2.ok) paintChat();
+    });
+    chatHost.append(again);
+  };
 
   const paintBind = (status) => {
     bindHost.replaceChildren();
@@ -9054,6 +9155,7 @@ async function viewLine() {
 
   info.textContent = '綁定 ' + bindRows.length + ' 筆　紀錄 ' + logRows.length + ' 筆　狀態確認中…';
   paintBind(null);
+  paintChat();
   paintLog();
 
   const r = await appsScript({ action: 'adminTool', token: sessionStorageToken(), tool: 'line_status' });

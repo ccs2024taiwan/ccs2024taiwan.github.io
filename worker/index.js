@@ -1155,6 +1155,115 @@ async function api(request, env, url) {
     return ok({ bound: true, lineId: who, rows: rows.results || [] });
   }
 
+  // LINE：傳過訊息的人是誰、綁給哪位會員了 —— 秘書長一個一個催繳會費時用來一鍵綁定。
+  // 名稱是跟 LINE 要的（GET /v2/bot/profile）：那是對方自己的 LINE 暱稱，
+  // 後台聊天室裡自己改的「顯示名稱／備註」LINE 不給讀，所以名稱裡有沒有會員編號要看實際回傳。
+  if (path === 'line-users' && request.method === 'POST') {
+    if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
+    if (!env.LINE_DB) return ok({ rows: [], note: 'LINE 訊息資料庫還沒綁定' });
+    const b6 = await request.json().catch(() => ({}));
+    const limit6 = Math.min(200, Math.max(1, Number(b6.limit) || 80));
+    await env.LINE_DB.prepare('CREATE TABLE IF NOT EXISTS line_profiles (user_id TEXT PRIMARY KEY, display_name TEXT, picture TEXT, fetched_at TEXT)').run();
+    const got6 = await env.LINE_DB.prepare(
+      `SELECT m1.user_id AS user_id, COUNT(*) AS n, MAX(m1.created_at) AS last_at,
+              (SELECT m2.text FROM line_messages m2 WHERE m2.user_id = m1.user_id ORDER BY m2.created_at DESC LIMIT 1) AS last_text
+         FROM line_messages m1 GROUP BY m1.user_id ORDER BY last_at DESC LIMIT ?`
+    ).bind(limit6).all();
+    const users6 = got6.results || [];
+
+    // 名稱：先看快取，沒有（或指定 refresh）才跟 LINE 要
+    const token6 = env.LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_TOKEN || '';
+    const cache6 = await env.LINE_DB.prepare('SELECT user_id, display_name, picture, fetched_at FROM line_profiles').all();
+    const prof6 = {};
+    (cache6.results || []).forEach((r) => (prof6[r.user_id] = r));
+    let asked6 = 0;
+    for (const u of users6) {
+      if (prof6[u.user_id] && !b6.refresh) continue;
+      if (!token6 || asked6 >= 40) continue;      // 一次最多問 40 個，免得逾時
+      asked6 += 1;
+      try {
+        const res6 = await fetch((env.LINE_API_BASE || 'https://api.line.me') + '/v2/bot/profile/' + encodeURIComponent(u.user_id),
+          { headers: { authorization: 'Bearer ' + token6 } });
+        if (!res6.ok) continue;
+        const p6 = await res6.json();
+        prof6[u.user_id] = { user_id: u.user_id, display_name: String(p6.displayName || ''), picture: String(p6.pictureUrl || ''), fetched_at: new Date().toISOString() };
+        await env.LINE_DB.prepare('INSERT OR REPLACE INTO line_profiles (user_id, display_name, picture, fetched_at) VALUES (?,?,?,?)')
+          .bind(u.user_id, prof6[u.user_id].display_name, prof6[u.user_id].picture, prof6[u.user_id].fetched_at).run();
+      } catch (err) {
+        console.error('問 LINE 名稱失敗：' + (err && err.message ? err.message : err));
+      }
+    }
+
+    // 會員那邊綁了誰、可以綁給誰
+    const mem6 = await env.DB.prepare("SELECT id, data FROM record WHERE object_id = 'member' AND deleted_at IS NULL").all();
+    const members6 = (mem6.results || []).map((r) => ({ rowId: r.id, d: parse(r.data) || {} }))
+      .filter((m) => String(m.d.id || '').trim());
+    const boundOf6 = {};
+    members6.forEach((m) => { const lid = String(m.d.line_id || '').trim(); if (lid) boundOf6[lid] = m; });
+
+    const rows6 = users6.map((u) => {
+      const prof = prof6[u.user_id] || {};
+      const name6 = String(prof.display_name || '');
+      const bound = boundOf6[u.user_id] || null;
+      // 猜是誰：名稱裡有會員編號 → 那一位；名稱裡有會員姓名 → 那一位（只有一位對得上才算）
+      const flat = name6.replace(/\s+/g, '');
+      const idIn = (/([A-Za-z]{1,2}\d{3,6})/.exec(flat) || [])[1] || '';
+      let guess = idIn ? members6.filter((m) => String(m.d.id || '').toUpperCase() === idIn.toUpperCase())[0] || null : null;
+      let by = guess ? '會員編號' : '';
+      if (!guess && flat) {
+        const hits = members6.filter((m) => String(m.d.name || '').trim().length > 1 && flat.indexOf(String(m.d.name).trim()) !== -1);
+        if (hits.length === 1) { guess = hits[0]; by = '姓名'; }
+      }
+      return {
+        userId: u.user_id, name: name6, picture: String(prof.picture || ''),
+        messages: Number(u.n) || 0, lastAt: String(u.last_at || ''), lastText: String(u.last_text || '').slice(0, 60),
+        boundTo: bound ? { id: bound.d.id, name: bound.d.name } : null,
+        guess: guess ? { id: guess.d.id, name: guess.d.name } : null, guessBy: by,
+      };
+    });
+    return ok({ rows: rows6, hasToken: Boolean(token6), asked: asked6,
+      members: members6.map((m) => ({ id: String(m.d.id || ''), name: String(m.d.name || ''), status: String(m.d.status || ''), lineId: String(m.d.line_id || '') }))
+        .sort((a, b) => (a.id < b.id ? -1 : 1)) });
+  }
+
+  // LINE：把某一個 LINE 使用者綁到某一位會員（memberId 留白＝解除這個人的綁定）
+  if (path === 'line-bind-user' && request.method === 'POST') {
+    if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
+    const b7 = await request.json().catch(() => ({}));
+    const userId7 = String(b7.userId || '').trim();
+    const memberId7 = String(b7.memberId || '').trim().toUpperCase();
+    if (!userId7) return fail('missing_fields', 400, '少了 LINE 使用者 ID');
+    const now7 = new Date().toISOString();
+    const who7 = who.name || who.id || 'console';
+    const all7 = await env.DB.prepare("SELECT id, data FROM record WHERE object_id = 'member' AND deleted_at IS NULL").all();
+    const rows7 = (all7.results || []).map((r) => ({ rowId: r.id, d: parse(r.data) || {} }));
+    const writes7 = [];
+    const clear7 = [];
+    // 同一個 LINE 帳號不要同時掛在兩位會員身上
+    rows7.forEach((m) => {
+      if (String(m.d.line_id || '').trim() !== userId7) return;
+      if (memberId7 && String(m.d.id || '').toUpperCase() === memberId7) return;
+      const data = Object.assign({}, m.d, { line_id: '' });
+      clear7.push(String(m.d.id || ''));
+      writes7.push(env.DB.prepare('UPDATE record SET data = ?, updated_at = ?, updated_by = ? WHERE object_id = ? AND id = ?')
+        .bind(JSON.stringify(data), now7, who7, 'member', m.rowId));
+    });
+    let target7 = null;
+    if (memberId7) {
+      target7 = rows7.filter((m) => String(m.d.id || '').toUpperCase() === memberId7)[0] || null;
+      if (!target7) return fail('not_found', 404, '找不到會員 ' + memberId7);
+      const data = Object.assign({}, target7.d, { line_id: userId7 });
+      writes7.push(env.DB.prepare('UPDATE record SET data = ?, updated_at = ?, updated_by = ? WHERE object_id = ? AND id = ?')
+        .bind(JSON.stringify(data), now7, who7, 'member', target7.rowId));
+    }
+    if (writes7.length) await env.DB.batch(writes7);
+    const auditId7 = (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)).toUpperCase();
+    await env.DB.prepare('INSERT INTO audit (id, at, who, role, scope, target, action, before_json, after_json) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(auditId7, now7, who7, role, 'member', memberId7 || userId7, 'line-bind', JSON.stringify({ cleared: clear7 }), JSON.stringify({ userId: userId7, memberId: memberId7 })).run();
+    return ok({ userId: userId7, memberId: memberId7, cleared: clear7,
+      name: target7 ? String(target7.d.name || '') : '' });
+  }
+
   // 圖片、影片、語音、檔案：bucket 不公開，由這裡驗過通行證再讀出來
   if (path.indexOf('line-media') === 0 && request.method === 'GET') {
     if (role !== 'staff' && role !== 'admin') return fail('forbidden', 403);
