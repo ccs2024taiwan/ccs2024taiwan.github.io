@@ -23,3 +23,6 @@ backend/
 
 # LINE 收訊伺服器：自己一包、自己部署，不要被官網當成靜態檔送出去
 line-server/
+
+# 116 年理監事投票後端（Apps Script，用 clasp 推上去；含理監事手機末三碼，不可上傳）
+vote-backend/

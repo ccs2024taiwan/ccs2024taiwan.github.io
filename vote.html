@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>116 年理監事通訊投票｜寓委聯</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="assets/favicon.png" type="image/png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --red: #e09078; --teal: #3793ab; --yellow: #f1cca2; --brown: #3b2405;
+        --teal-deep: #2b7489; --teal-soft: #e3f1f5; --red-deep: #a9543b; --red-soft: #fbe9e3; --yellow-soft: #fbf0e0;
+        --ink: #3b2405; --muted: #6b5a45; --cream: #fdf8f1; --surface: #fff; --border: #eadbc8;
+        --shadow: 0 12px 28px rgba(59, 36, 5, 0.08);
+      }
+      * { box-sizing: border-box; }
+      html { font-size: 17px; }
+      body { margin: 0; font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: var(--ink); background: var(--cream); line-height: 1.7; }
+      a { color: var(--teal-deep); }
+      .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+      .topbar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; max-width: 1040px; margin: 0 auto; }
+      .topbar img { height: 40px; width: auto; }
+      .topbar .tag { font-weight: 700; color: var(--teal-deep); background: var(--teal-soft); border-radius: 999px; padding: 4px 14px; font-size: .95rem; white-space: nowrap; }
+      main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 120px; }
+      h1 { font-size: 1.9rem; line-height: 1.3; margin: 8px 0 6px; }
+      .lead { color: var(--muted); margin: 0 0 20px; }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 22px 24px; box-shadow: var(--shadow); margin-bottom: 18px; }
+      .login { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
+      .login label { display: block; font-weight: 700; font-size: .95rem; margin-bottom: 4px; }
+      select, input[type="text"], input[type="tel"], textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 12px; background: #fff; color: var(--ink); }
+      textarea { min-height: 72px; resize: vertical; }
+      .btn { font: inherit; font-weight: 700; border: 0; border-radius: 999px; padding: 11px 24px; cursor: pointer; background: var(--teal); color: #fff; transition: .15s; }
+      .btn:hover { background: var(--teal-deep); }
+      .btn:disabled { opacity: .5; cursor: not-allowed; }
+      .btn-red { background: var(--red-deep); }
+      .btn-red:hover { background: #8f4430; }
+      .btn-ghost { background: transparent; color: var(--teal-deep); border: 1.5px solid var(--teal); }
+      .btn-ghost:hover { background: var(--teal-soft); }
+      .msg { margin-top: 10px; color: var(--red-deep); font-weight: 500; min-height: 1.5em; }
+      .status { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; background: var(--yellow-soft); border: 1px solid #f0dcb8; border-radius: 16px; padding: 12px 18px; margin-bottom: 18px; }
+      .status b { color: var(--red-deep); }
+      .status .right { margin-left: auto; display: flex; gap: 8px; }
+      .closed { background: var(--red-soft); border-color: #f1c9bb; }
+      h2.case { font-size: 1.35rem; margin: 30px 0 6px; padding-left: 14px; border-left: 6px solid var(--red); line-height: 1.35; }
+      .case-note { color: var(--muted); margin: 0 0 14px 20px; }
+      .item { padding: 18px 22px; }
+      .item h3 { margin: 0 0 6px; font-size: 1.12rem; }
+      .item h3 .no { display: inline-block; min-width: 2.6em; color: var(--teal-deep); }
+      .item .desc { margin: 0 0 12px; color: var(--muted); font-size: .98rem; }
+      .opts { display: grid; gap: 8px; }
+      .opt { display: flex; gap: 12px; align-items: flex-start; border: 1.5px solid var(--border); border-radius: 14px; padding: 10px 14px; cursor: pointer; background: #fff; transition: .12s; }
+      .opt:hover { border-color: var(--teal); background: var(--teal-soft); }
+      .opt input { margin-top: 6px; width: 20px; height: 20px; flex: none; accent-color: var(--teal-deep); }
+      .opt.sel { border-color: var(--teal-deep); background: var(--teal-soft); box-shadow: inset 0 0 0 1px var(--teal-deep); }
+      .opt.no.sel { border-color: var(--red-deep); background: var(--red-soft); box-shadow: inset 0 0 0 1px var(--red-deep); }
+      .opt .k { font-weight: 700; margin-right: 6px; }
+      .opt small { display: block; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+      .comment { margin-top: 10px; }
+      .comment summary { cursor: pointer; color: var(--teal-deep); font-weight: 500; }
+      .comment textarea { margin-top: 6px; }
+      details.more { margin: 0 0 12px; }
+      details.more summary { cursor: pointer; color: var(--teal-deep); font-weight: 700; }
+      details.more table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .95rem; }
+      details.more th, details.more td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; }
+      details.more th { background: var(--yellow-soft); }
+      .pins { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0 0 14px; }
+      .pins figure { margin: 0; text-align: center; background: var(--cream); border-radius: 16px; padding: 12px; }
+      .pins img { width: 100%; max-width: 300px; height: auto; border-radius: 12px; }
+      .pins figcaption { font-weight: 700; margin-top: 6px; }
+      .bar-wrap { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.96); border-top: 1px solid var(--border); box-shadow: 0 -8px 24px rgba(59,36,5,.08); padding: 12px 20px; z-index: 5; }
+      .bar-wrap .wrap { max-width: 1040px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+      .bar-wrap .cnt { font-weight: 700; }
+      .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--brown); color: #fff; padding: 10px 20px; border-radius: 999px; opacity: 0; transition: .25s; pointer-events: none; z-index: 9; }
+      .toast.show { opacity: 1; }
+      /* 結果 */
+      .res { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; }
+      .res .row { display: grid; grid-template-columns: 7.5em 1fr 3em; gap: 10px; align-items: center; margin: 5px 0; font-size: .95rem; }
+      .res .row .lab { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .res .track { height: 14px; background: var(--cream); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+      .res .fill { height: 100%; background: var(--teal); border-radius: 999px; }
+      .res .fill.no { background: var(--red); }
+      .res .n { text-align: right; font-weight: 700; }
+      .res .who { color: var(--muted); font-size: .9rem; margin: 0 0 4px 7.5em; }
+      .res .who b { color: var(--ink); font-weight: 500; }
+      .res .cm { margin: 8px 0 0; padding: 8px 12px; background: var(--yellow-soft); border-radius: 12px; font-size: .92rem; }
+      .res .cm div + div { margin-top: 4px; }
+      .hide { display: none !important; }
+      .foot { color: var(--muted); font-size: .9rem; margin-top: 30px; }
+      @media (max-width: 640px) {
+        html { font-size: 16px; }
+        .login { grid-template-columns: 1fr; }
+        .pins { grid-template-columns: 1fr; }
+        .res .row { grid-template-columns: 6em 1fr 2.5em; }
+        .res .who { margin-left: 0; }
+        h1 { font-size: 1.55rem; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <a href="index.html" aria-label="回官網"><img src="assets/logo-small.png" alt="全國公寓大廈管理委員聯誼會" /></a>
+        <span class="tag">理監事通訊投票</span>
+      </div>
+    </header>
+
+    <main>
+      <h1>116 年理監事通訊投票</h1>
+      <p class="lead">共 5 案 14 題，提案單位：秘書處。請以本人身分投票；送出後可以隨時回來改票，各題票數與每位理監事的選擇對全體理監事公開。若有不清楚之處，請在留言欄註明或聯絡秘書處。</p>
+
+      <section class="card" id="loginCard">
+        <div class="login">
+          <div>
+            <label for="who">理監事姓名</label>
+            <select id="who"><option value="">請選擇</option></select>
+          </div>
+          <div>
+            <label for="last3">手機末三碼</label>
+            <input id="last3" type="tel" inputmode="numeric" maxlength="3" pattern="[0-9]{3}" placeholder="例：123" autocomplete="off" />
+          </div>
+          <div><button class="btn" id="loginBtn" type="button">登入</button></div>
+        </div>
+        <div class="msg" id="loginMsg"></div>
+      </section>
+
+      <div id="app" class="hide">
+        <div class="status" id="status"></div>
+        <div id="ballot"></div>
+        <p class="foot">票記錄在秘書處的 Google 試算表；每次送出都會留下時間與姓名。投票沒有截止日，秘書處關閉後本頁只顯示結果。</p>
+      </div>
+    </main>
+
+    <div class="bar-wrap hide" id="bar">
+      <div class="wrap">
+        <span class="cnt" id="cnt"></span>
+        <span style="color:var(--muted)" id="barNote"></span>
+        <span style="margin-left:auto;display:flex;gap:8px">
+          <button class="btn btn-ghost" type="button" id="refreshBtn">重新整理結果</button>
+          <button class="btn btn-red" type="button" id="submitBtn">送出投票</button>
+        </span>
+      </div>
+    </div>
+    <div class="toast" id="toast"></div>
+
+    <script>
+      const API_URL = 'https://script.google.com/macros/s/AKfycbxQV7O2z25OOHX_JPx_AjlbyDCu0Op3JK0RHyg7Ms6r_VO8xcX8reFcqGvmif44aTq_/exec';
+
+      // 投票單（題號與選項數要跟後端 ITEMS 一致；每題第三個選項固定是「不同意」）
+      const CASES = [
+        {
+          title: '案一、116 年年度目標與計畫',
+          note: '提案全文見《寓委聯 116 年年度計畫提案》（已另寄）。整體一案表決；對個別項目有意見請在留言寫明項目。',
+          items: [{
+            id: '1', title: '116 年年度目標（6 項）與計畫項目（16 項），是否同意依提案推動？',
+            html: `<details class="more"><summary>展開 6 項目標與 16 項計畫摘要</summary>
+              <table><tr><th style="width:9em">年度目標</th><th>做法</th></tr>
+              <tr><td>1 會員達 120 人</td><td>1–2 月續會催繳；交流日臺北場；講座 4 場；購書、防災士名單隨新書附入會邀請</td></tr>
+              <tr><td>2 服務走出臺中</td><td>交流日到臺北辦；講座與坐一坐至少 2 場在臺中以外或海線、山線</td></tr>
+              <tr><td>3 增加自有收入</td><td>出版《住戶溝通技巧》；教戰手冊補印續銷；專案團隊試辦收費</td></tr>
+              <tr><td>4 行銷升級</td><td>AI 製作 IP 短劇、經營 Threads，每月固定產出</td></tr>
+              <tr><td>5 減輕志工負擔</td><td>線上聊天室改補位制；志工改任務制；登記志工運用單位</td></tr>
+              <tr><td>6 會員數位服務</td><td>電子志工證與會員證；委員月例會工具；社區設備報修系統</td></tr></table>
+              <table><tr><th style="width:3em">項</th><th>計畫</th><th style="width:7em">時間</th><th style="width:6em">預算</th></tr>
+              <tr><td>1</td><td>會員大會（課程「大樓外殼健檢」、志工表揚、紀念品胸章）</td><td>2/21</td><td>28,000</td></tr>
+              <tr><td>2</td><td>委員交流日臺北場，兩天一夜，志工團聚同行</td><td>5 月</td><td>98,900</td></tr>
+              <tr><td>3</td><td>出版第二本書《住戶溝通技巧》首刷 300 本</td><td>1–5 月</td><td>30,000</td></tr>
+              <tr><td>4</td><td>會員講座 4 場（財務、溝通、規約、社區營造）</td><td>3、6、9、12 月</td><td>12,000</td></tr>
+              <tr><td>5</td><td>社區坐一坐 4 場，與講座同日</td><td>3、6、9、12 月</td><td>6,000</td></tr>
+              <tr><td>6</td><td>行銷：AI IP 短劇、Threads</td><td>全年</td><td>0</td></tr>
+              <tr><td>7</td><td>廖鉑霆老師合作、AI 分身</td><td>1–7 月</td><td>5,000</td></tr>
+              <tr><td>8</td><td>幫社區辦活動的專案團隊，試辦 1 案</td><td>1–9 月</td><td>10,000</td></tr>
+              <tr><td>9</td><td>線上聊天室改補位制，約 4 次</td><td>1、4、7、10 月</td><td>2,200</td></tr>
+              <tr><td>10</td><td>萬聖節社區聯辦</td><td>10 月</td><td>5,000</td></tr>
+              <tr><td>11</td><td>電子志工證、會員證</td><td>1–2 月</td><td>2,000</td></tr>
+              <tr><td>12</td><td>委員月例會工具（網頁）</td><td>3–9 月</td><td>2,000</td></tr>
+              <tr><td>13</td><td>社區設備報修系統（網頁）</td><td>6–11 月</td><td>2,000</td></tr>
+              <tr><td>14</td><td>常態任務：出版品銷售、志工月會與志工訓、理監事會、續會催繳、年度報告</td><td>全年</td><td>55,500</td></tr>
+              <tr><td>15</td><td>新手委員教戰手冊補印 300 本</td><td>1 月</td><td>20,000</td></tr>
+              <tr><td>16</td><td>向政府申請成為志工運用單位（志工保險與紀錄冊）</td><td>1–9 月</td><td>5,000</td></tr></table>
+              <p style="margin:8px 0 0;color:var(--muted)">預算：收入 204,230、支出 283,600，赤字由前期結餘吸收；正式預算 2/21 會員大會提請通過。</p></details>`,
+            opts: ['同意', '同意，但有意見（請留言）', '不同意'],
+          }],
+        },
+        {
+          title: '案二、會員紀念品金屬胸章款式',
+          note: '聯誼會 Logo 金屬胸章，直徑約 3 公分，約 100 枚，預算 12,000 元，2/21 會員大會發給當年續會與新入會會員。',
+          items: [{
+            id: '2', title: '請擇一款式',
+            html: `<div class="pins">
+              <figure><img src="assets/vote/pin-color.jpg" alt="彩色琺瑯版胸章" /><figcaption>A　彩色琺瑯版</figcaption></figure>
+              <figure><img src="assets/vote/pin-gold.jpg" alt="金色浮雕版胸章" /><figcaption>B　金色浮雕版</figcaption></figure></div>`,
+            opts: ['彩色琺瑯版', '金色浮雕版', '不同意（兩款都不採用，另議）'],
+          }],
+        },
+        {
+          title: '案三、資深志工列為贊助會員',
+          note: '志工管理辦法改積分制後，達「資深志工」（滿 2 年、累計 100 分）者，是否依章程第七條第三款列為贊助會員：免入會費與常年會費，無表決權、選舉權，不影響理監事選舉。目前尚無人達標，預計 116 年上半年 1–3 人。',
+          items: [{
+            id: '3', title: '資深志工的回饋方式',
+            opts: ['甲案：列為贊助會員，附兩個條件', '丙案：不列會員，改設「榮譽志工」稱號', '不同意（乙案：維持草案現狀，不列）'],
+            sub: ['條件一：先向主管機關確認贊助會員不計入會員大會應出席人數；條件二：身分與志工身分連動，退隊即終止。', '稱號、感謝狀與官網榮譽榜，專屬志工，不涉會員身分。', '正式志工以上已可比照會員使用資源與活動優惠。'],
+          }],
+        },
+        {
+          title: '案四、電子簽核授權管理辦法（草案）待決事項',
+          note: '把現行請款 LINE 簽核與入會「理監事工作群記事本投票」寫成規範。以下各題「A」為草案寫法。',
+          items: [
+            { id: '4-1', title: '秘書長可自行核定撥款的簽核門檻', desc: '預算內支出，單筆在門檻以下由秘書長審核科目後核定撥款；超過者送理事長簽核。', opts: ['10,000 元（草案，系統現行預設）', '20,000 元', '不同意（另議）'] },
+            { id: '4-2', title: '應先經理事會決議的支出金額', desc: '單筆達此金額、預算未列或超出科目預算者先經理事會決議；緊急時理事長先核再追認。', opts: ['50,000 元（草案）', '30,000 元', '不同意（另議）'] },
+            { id: '4-3', title: '理事長本人的請款由誰簽核', desc: '請款人為秘書長者由理事長簽核；請款人為理事長者另定簽核人。', opts: ['常務監事（草案）', '理事會指定的常務理事', '不同意（另議）'] },
+            { id: '4-4', title: '資產處分由理事長核定的金額', desc: '器材與資產新增、報廢由秘書長核定；單項價值達此金額的處分由理事長核定。', opts: ['10,000 元以上（草案）', '20,000 元以上', '不同意（另議）'] },
+            { id: '4-5', title: '入會申請改為群組記事本「通訊審查」', desc: '秘書處初審後在理監事工作群以記事本或系統投票提請理事審查，代替開會審查。', opts: ['先向主管機關確認可行後實施（草案）', '直接實施，結果提理事會追認', '不同意（維持開會審查）'] },
+            { id: '4-6', title: '代記案件送監事會備查的頻率', desc: '核定權人以口頭、訊息同意而由秘書處代為登錄的案件，彙整後送理事長確認並送監事會備查。', opts: ['每季（草案）', '每半年，併監事會例行稽核時審閱', '不同意（不需備查）'] },
+            { id: '4-7', title: '通訊審查中未表示意見的理事如何計算', desc: '草案：七日內表示意見，全體理事過半數同意即通過。', opts: ['未投票不計入（草案）', '未投票視同同意', '不同意（另議）'] },
+            { id: '4-8', title: '通訊審查結果提最近一次理事會', desc: '通訊審查結果由秘書處截圖存檔，並列入理事會會議紀錄。', opts: ['追認（草案）', '備查', '不同意（另議）'] },
+          ],
+        },
+        {
+          title: '案五、不友善人員處理要點（簡化版草案）待決事項',
+          note: '起因是特定人士在官方平台洗版、入會被拒後糾纏。簡化版九點、兩級處置；完整版「不友善人員認定與處置辦法」三級處置、條文較完整。',
+          items: [
+            { id: '5-1', title: '採用哪一版', desc: '秘書處認為目前規模簡化版即可。', opts: ['簡化版處理要點（草案建議）', '完整版認定與處置辦法（三級處置）', '不同意（兩版都退回重擬）'] },
+            { id: '5-2', title: '列入不友善人員名單由誰核定', desc: '列入名單者封鎖全部官方平台，期間內不受理入會、志工與活動報名。', opts: ['理事長核定，下次理事會備查（草案）', '理事會決議；緊急時理事長先處置再追認', '不同意（另議）'] },
+            { id: '5-3', title: '名單期間', desc: '期滿由秘書長評估，無再犯即解除；再犯延長。', opts: ['一年（草案）', '二年', '不同意（另議）'] },
+          ],
+        },
+      ];
+      const ITEMS = CASES.flatMap((c) => c.items);
+      const KEYS = ['A', 'B', 'C'];
+
+      const $ = (id) => document.getElementById(id);
+      let me = null, cred = null, state = null;
+
+      // ── 名單（登入前先用固定名單，登入後以後端為準） ──
+      const NAMES = ['莊晴全 理事長', '楊雪宜 常務理事', '林芳綺 常務理事', '張晉銘 理事', '詹婉菱 理事', '鄧景全 理事', '蔡淑韻 理事', '傅任淇 理事', '林高祺 理事', '連耿煌 常務監事', '劉冠廷 監事', '洪泳森 監事'];
+      NAMES.forEach((s) => { const [n, r] = s.split(' '); const o = document.createElement('option'); o.value = n; o.textContent = n + '　' + r; $('who').append(o); });
+
+      async function api(body) {
+        const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
+        return res.json();
+      }
+
+      async function login(auto) {
+        const name = auto ? cred.name : $('who').value.trim();
+        const last3 = auto ? cred.last3 : $('last3').value.trim();
+        if (!name || !/^\d{3}$/.test(last3)) { $('loginMsg').textContent = '請選擇姓名並輸入 3 位數字。'; return; }
+        $('loginBtn').disabled = true; $('loginMsg').textContent = '核對中…';
+        try {
+          const r = await api({ action: 'login', name, last3 });
+          if (!r.ok) { $('loginMsg').textContent = r.message || '登入失敗'; $('loginBtn').disabled = false; if (auto) sessionStorage.removeItem('vote116'); return; }
+          cred = { name, last3 }; me = r.me; state = r;
+          try { sessionStorage.setItem('vote116', JSON.stringify(cred)); } catch (e) {}
+          $('loginCard').classList.add('hide'); $('app').classList.remove('hide'); $('bar').classList.remove('hide');
+          renderBallot(); renderAll();
+        } catch (e) {
+          $('loginMsg').textContent = '連不上後端，請稍後再試。'; $('loginBtn').disabled = false;
+        }
+      }
+
+      function renderBallot() {
+        const root = $('ballot'); root.innerHTML = '';
+        CASES.forEach((c) => {
+          const h = document.createElement('h2'); h.className = 'case'; h.textContent = c.title; root.append(h);
+          if (c.note) { const p = document.createElement('p'); p.className = 'case-note'; p.textContent = c.note; root.append(p); }
+          c.items.forEach((it) => {
+            const card = document.createElement('section'); card.className = 'card item'; card.id = 'item-' + it.id;
+            const h3 = document.createElement('h3'); if (c.items.length > 1) { const no = document.createElement('span'); no.className = 'no'; no.textContent = it.id; h3.append(no); } h3.append(it.title); card.append(h3);
+            if (it.desc) { const p = document.createElement('p'); p.className = 'desc'; p.textContent = it.desc; card.append(p); }
+            if (it.html) { const d = document.createElement('div'); d.innerHTML = it.html; card.append(d); }
+            const opts = document.createElement('div'); opts.className = 'opts';
+            it.opts.forEach((label, i) => {
+              const l = document.createElement('label'); l.className = 'opt' + (i === it.opts.length - 1 ? ' no' : '');
+              const r = document.createElement('input'); r.type = 'radio'; r.name = 'q' + it.id; r.value = i;
+              r.addEventListener('change', () => { opts.querySelectorAll('.opt').forEach((x) => x.classList.remove('sel')); l.classList.add('sel'); updateCount(); });
+              const t = document.createElement('div'); const k = document.createElement('span'); k.className = 'k'; k.textContent = KEYS[i]; t.append(k, label);
+              if (it.sub && it.sub[i]) { const s = document.createElement('small'); s.textContent = it.sub[i]; t.append(s); }
+              l.append(r, t); opts.append(l);
+            });
+            card.append(opts);
+            const cm = document.createElement('details'); cm.className = 'comment'; cm.innerHTML = '<summary>留言（選填）</summary>'; const ta = document.createElement('textarea'); ta.id = 'c' + it.id; ta.maxLength = 500; ta.placeholder = '想補充的意見'; cm.append(ta); card.append(cm);
+            const res = document.createElement('div'); res.className = 'res'; res.id = 'r' + it.id; card.append(res);
+            root.append(card);
+          });
+        });
+      }
+
+      function renderAll() {
+        const mine = (state.votes && state.votes[me.name]) || { items: {} };
+        ITEMS.forEach((it) => {
+          const v = mine.items[it.id];
+          const radios = document.querySelectorAll('input[name="q' + it.id + '"]');
+          radios.forEach((r) => { r.checked = v && Number(r.value) === v.choice; r.closest('.opt').classList.toggle('sel', r.checked); r.disabled = !state.open || !me.canVote; });
+          const ta = $('c' + it.id); ta.value = (v && v.comment) || ''; ta.disabled = !state.open || !me.canVote;
+          if (v && v.comment) ta.closest('details').open = true;
+          renderResult(it);
+        });
+        const done = ITEMS.filter((it) => mine.items[it.id]).length;
+        const st = $('status'); st.classList.toggle('closed', !state.open);
+        st.innerHTML = '';
+        const s1 = document.createElement('span'); s1.append('您好，'); const b = document.createElement('b'); b.textContent = me.name + ' ' + me.role; s1.append(b); st.append(s1);
+        const s2 = document.createElement('span'); s2.textContent = state.open ? `已投 ${done} / ${ITEMS.length} 題` + (mine.updated ? `，最後送出 ${mine.updated}` : '') : '投票已關閉，以下為結果。'; st.append(s2);
+        const voted = state.voters.filter((p) => state.votes[p.name]).length;
+        const s3 = document.createElement('span'); s3.textContent = `全體：${voted} / ${state.voters.length} 人已投票`; st.append(s3);
+        const right = document.createElement('span'); right.className = 'right'; const out = document.createElement('button'); out.className = 'btn btn-ghost'; out.type = 'button'; out.textContent = '登出'; out.style.padding = '6px 16px';
+        out.addEventListener('click', () => { sessionStorage.removeItem('vote116'); location.reload(); }); right.append(out); st.append(right);
+        $('submitBtn').disabled = !state.open || !me.canVote; $('barNote').textContent = state.open ? '送出後可再改票' : '投票已關閉';
+        updateCount();
+      }
+
+      function renderResult(it) {
+        const box = $('r' + it.id); box.innerHTML = '';
+        const total = state.voters.length;
+        const groups = it.opts.map(() => []);
+        const cms = [];
+        state.voters.forEach((p) => {
+          const v = state.votes[p.name] && state.votes[p.name].items[it.id];
+          if (!v) return;
+          if (groups[v.choice]) groups[v.choice].push(p.name);
+          if (v.comment) cms.push([p.name, v.comment]);
+        });
+        it.opts.forEach((label, i) => {
+          const row = document.createElement('div'); row.className = 'row';
+          const lab = document.createElement('span'); lab.className = 'lab'; lab.textContent = KEYS[i] + ' ' + label.replace(/（.*$/, '');
+          const track = document.createElement('div'); track.className = 'track'; const fill = document.createElement('div'); fill.className = 'fill' + (i === it.opts.length - 1 ? ' no' : ''); fill.style.width = (total ? groups[i].length / total * 100 : 0) + '%'; track.append(fill);
+          const n = document.createElement('span'); n.className = 'n'; n.textContent = groups[i].length;
+          row.append(lab, track, n); box.append(row);
+          if (groups[i].length) { const who = document.createElement('div'); who.className = 'who'; who.textContent = groups[i].join('、'); box.append(who); }
+        });
+        const notYet = state.voters.filter((p) => !(state.votes[p.name] && state.votes[p.name].items[it.id])).map((p) => p.name);
+        if (notYet.length) { const who = document.createElement('div'); who.className = 'who'; who.textContent = '尚未投：' + notYet.join('、'); box.append(who); }
+        if (cms.length) { const c = document.createElement('div'); c.className = 'cm'; cms.forEach(([n, t]) => { const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = n + '：'; d.append(b, t); c.append(d); }); box.append(c); }
+      }
+
+      function collect() {
+        const votes = {};
+        ITEMS.forEach((it) => {
+          const r = document.querySelector('input[name="q' + it.id + '"]:checked');
+          if (!r) return;
+          votes[it.id] = { choice: Number(r.value), comment: $('c' + it.id).value.trim() };
+        });
+        return votes;
+      }
+      function updateCount() { const n = Object.keys(collect()).length; $('cnt').textContent = `已選 ${n} / ${ITEMS.length} 題`; }
+
+      async function submit() {
+        const votes = collect();
+        if (!Object.keys(votes).length) { toast('還沒有選任何一題'); return; }
+        $('submitBtn').disabled = true; toast('送出中…');
+        try {
+          const r = await api({ action: 'vote', name: cred.name, last3: cred.last3, votes });
+          if (!r.ok) { toast(r.message || '送出失敗'); $('submitBtn').disabled = false; return; }
+          state = r; me = r.me; renderAll(); toast(`已記錄 ${r.saved} 題，謝謝！`);
+        } catch (e) { toast('連不上後端，請稍後再試'); $('submitBtn').disabled = false; }
+      }
+      async function refresh() {
+        try { const r = await api({ action: 'state', name: cred.name, last3: cred.last3 }); if (r.ok) { state = r; me = r.me; renderAll(); toast('已更新'); } } catch (e) { toast('連不上後端'); }
+      }
+      let toastT; function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+
+      $('loginBtn').addEventListener('click', () => login(false));
+      $('last3').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(false); });
+      $('submitBtn').addEventListener('click', submit);
+      $('refreshBtn').addEventListener('click', refresh);
+      try { const s = sessionStorage.getItem('vote116'); if (s) { cred = JSON.parse(s); login(true); } } catch (e) {}
+    </script>
+  </body>
+</html>
