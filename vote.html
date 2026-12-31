@@ -248,7 +248,7 @@
       let me = null, cred = null, state = null;
 
       // ── 名單（登入前先用固定名單，登入後以後端為準） ──
-      const NAMES = ['莊晴全 理事長', '楊雪宜 常務理事', '林芳綺 常務理事', '張晉銘 理事', '詹婉菱 理事', '鄧景全 理事', '蔡淑韻 理事', '傅任淇 理事', '林高祺 理事', '連耿煌 常務監事', '劉冠廷 監事', '洪泳森 監事', '測試 測試帳號（上線前移除）'];
+      const NAMES = ['莊晴全 理事長', '楊雪宜 常務理事', '林芳綺 常務理事', '張晉銘 理事', '詹婉菱 理事', '鄧景全 理事', '蔡淑韻 理事', '傅任淇 理事', '林高祺 理事', '連耿煌 常務監事', '劉冠廷 監事', '洪泳森 監事'];
       NAMES.forEach((s) => { const [n, r] = s.split(' '); const o = document.createElement('option'); o.value = n; o.textContent = n + '　' + r; $('who').append(o); });
 
       async function api(body) {
