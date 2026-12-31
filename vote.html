@@ -18,11 +18,11 @@
       }
       * { box-sizing: border-box; }
       html { font-size: 17px; }
-      body { margin: 0; font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: var(--ink); background: var(--cream); line-height: 1.7; }
+      body { margin: 0; overflow-x: hidden; font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: var(--ink); background: var(--cream); line-height: 1.7; }
       a { color: var(--teal-deep); }
       .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
       .topbar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; max-width: 1040px; margin: 0 auto; }
-      .topbar img { height: 40px; width: auto; }
+      .topbar img { height: 40px; width: auto; max-width: 62vw; max-height: 40px; object-fit: contain; object-position: left center; }
       .topbar .tag { font-weight: 700; color: var(--teal-deep); background: var(--teal-soft); border-radius: 999px; padding: 4px 14px; font-size: .95rem; white-space: nowrap; }
       main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 120px; }
       h1 { font-size: 1.9rem; line-height: 1.3; margin: 8px 0 6px; }
@@ -61,7 +61,7 @@
       .comment { margin-top: 10px; }
       .comment summary { cursor: pointer; color: var(--teal-deep); font-weight: 500; }
       .comment textarea { margin-top: 6px; }
-      details.more { margin: 0 0 12px; }
+      details.more { margin: 0 0 12px; overflow-x: auto; }
       details.more summary { cursor: pointer; color: var(--teal-deep); font-weight: 700; }
       details.more table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .95rem; }
       details.more th, details.more td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; }
@@ -93,8 +93,22 @@
         html { font-size: 16px; }
         .login { grid-template-columns: 1fr; }
         .pins { grid-template-columns: 1fr; }
-        .res .row { grid-template-columns: 6em 1fr 2.5em; }
+        .res .row { grid-template-columns: 1fr 2.5em; row-gap: 4px; }
+        .res .row .lab { white-space: normal; }
+        .res .track { grid-column: 1 / -1; }
         .res .who { margin-left: 0; }
+        .bar-wrap .wrap > span:last-child { margin-left: 0; width: 100%; justify-content: flex-end; }
+        details.more table, details.more tbody, details.more tr, details.more td { display: block; width: 100%; }
+        details.more tr:first-child { display: none; }
+        details.more tr { border-bottom: 1px solid var(--border); padding: 6px 0; }
+        details.more td { border: 0; padding: 1px 0; }
+        details.more td:first-child { font-weight: 700; color: var(--teal-deep); }
+        details.more table.plan td:first-child, details.more table.plan td:nth-child(2) { display: inline; }
+        details.more table.plan td:first-child::after { content: '.'; margin-right: 6px; }
+        details.more table.plan td:nth-child(2)::after { content: ''; display: block; }
+        details.more table.plan td:nth-child(3), details.more table.plan td:nth-child(4) { display: inline-block; width: auto; margin-right: 14px; color: var(--muted); font-size: .9rem; }
+        details.more table.plan td:nth-child(3)::before { content: '時間 '; }
+        details.more table.plan td:nth-child(4)::before { content: '預算 '; }
         h1 { font-size: 1.55rem; }
       }
     </style>
@@ -109,7 +123,7 @@
 
     <main>
       <h1>116 年理監事通訊投票</h1>
-      <p class="lead">共 5 案 14 題，提案單位：秘書處。請以本人身分投票；送出後可以隨時回來改票，各題票數與每位理監事的選擇對全體理監事公開。若有不清楚之處，請在留言欄註明或聯絡秘書處。</p>
+      <p class="lead">共 5 案 13 題，提案單位：秘書處。請以本人身分投票；送出後可以隨時回來改票，各題票數與每位理監事的選擇對全體理監事公開。若有不清楚之處，請在留言欄註明或聯絡秘書處。</p>
 
       <section class="card" id="loginCard">
         <div class="login">
@@ -163,7 +177,7 @@
               <tr><td>4 行銷升級</td><td>AI 製作 IP 短劇、經營 Threads，每月固定產出</td></tr>
               <tr><td>5 減輕志工負擔</td><td>線上聊天室改補位制；志工改任務制；登記志工運用單位</td></tr>
               <tr><td>6 會員數位服務</td><td>電子志工證與會員證；委員月例會工具；社區設備報修系統</td></tr></table>
-              <table><tr><th style="width:3em">項</th><th>計畫</th><th style="width:7em">時間</th><th style="width:6em">預算</th></tr>
+              <table class="plan"><tr><th style="width:3em">項</th><th>計畫</th><th style="width:7em">時間</th><th style="width:6em">預算</th></tr>
               <tr><td>1</td><td>會員大會（課程「大樓外殼健檢」、志工表揚、紀念品胸章）</td><td>2/21</td><td>28,000</td></tr>
               <tr><td>2</td><td>委員交流日臺北場，兩天一夜，志工團聚同行</td><td>5 月</td><td>98,900</td></tr>
               <tr><td>3</td><td>出版第二本書《住戶溝通技巧》首刷 300 本</td><td>1–5 月</td><td>30,000</td></tr>
@@ -219,12 +233,11 @@
           ],
         },
         {
-          title: '案五、不友善人員處理要點（簡化版草案）待決事項',
-          note: '起因是特定人士在官方平台洗版、入會被拒後糾纏。簡化版九點、兩級處置；完整版「不友善人員認定與處置辦法」三級處置、條文較完整。',
+          title: '案五、不友善人員處理要點（草案）待決事項',
+          note: '起因是特定人士在官方平台洗版、入會被拒後糾纏。要點共九點、兩級處置：第一級勸導移除，第二級列入不友善人員名單。',
           items: [
-            { id: '5-1', title: '採用哪一版', desc: '秘書處認為目前規模簡化版即可。', opts: ['簡化版處理要點（草案建議）', '完整版認定與處置辦法（三級處置）', '不同意（兩版都退回重擬）'] },
-            { id: '5-2', title: '列入不友善人員名單由誰核定', desc: '列入名單者封鎖全部官方平台，期間內不受理入會、志工與活動報名。', opts: ['理事長核定，下次理事會備查（草案）', '理事會決議；緊急時理事長先處置再追認', '不同意（另議）'] },
-            { id: '5-3', title: '名單期間', desc: '期滿由秘書長評估，無再犯即解除；再犯延長。', opts: ['一年（草案）', '二年', '不同意（另議）'] },
+            { id: '5-1', title: '列入不友善人員名單由誰核定', desc: '列入名單者封鎖全部官方平台，期間內不受理入會、志工與活動報名。', opts: ['理事長核定，下次理事會備查（草案）', '理事會決議；緊急時理事長先處置再追認', '不同意（另議）'] },
+            { id: '5-2', title: '名單期間', desc: '期滿由秘書長評估，無再犯即解除；再犯延長。', opts: ['一年（草案）', '二年', '不同意（另議）'] },
           ],
         },
       ];
